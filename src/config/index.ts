@@ -32,6 +32,40 @@ function optionalIntEnv(key: string, fallback: number): number {
 
 // The admin secret must not be reused for clinic tokens: sharing it would
 // defeat the separation between the two token families.
+function optionalBoolEnv(key: string, fallback: boolean): boolean {
+  const raw = process.env[key];
+  if (raw === undefined || raw === "") return fallback;
+  if (["true", "1", "yes", "on"].includes(raw.toLowerCase())) return true;
+  if (["false", "0", "no", "off"].includes(raw.toLowerCase())) return false;
+  throw new Error(
+    `[Config] Environment variable ${key} must be true or false, got: "${raw}"`
+  );
+}
+
+/** Reads `key`, then the legacy name `legacyKey`, then the fallback. */
+function optionalIntEnvWithLegacy(
+  key: string,
+  legacyKey: string,
+  fallback: number
+): number {
+  return process.env[key]
+    ? optionalIntEnv(key, fallback)
+    : optionalIntEnv(legacyKey, fallback);
+}
+
+function optionalChoiceEnv<T extends string>(
+  key: string,
+  choices: readonly T[],
+  fallback: T
+): T {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  if ((choices as readonly string[]).includes(raw)) return raw as T;
+  throw new Error(
+    `[Config] Environment variable ${key} must be one of ${choices.join(", ")}, got: "${raw}"`
+  );
+}
+
 function assertAdminSecretIsDistinct(): void {
   const admin = requireEnv("ADMIN_JWT_SECRET");
   if (
@@ -89,9 +123,64 @@ function buildConfig() {
       saltRounds: optionalIntEnv("BCRYPT_SALT_ROUNDS", 12),
     }),
 
+    // Shared store for rate-limit counters. Optional: without REDIS_URL each
+    // process keeps its own in-memory counters (fine for one instance only).
+    redis: Object.freeze({
+      url: optionalEnv("REDIS_URL", ""),
+      keyPrefix: optionalEnv("REDIS_KEY_PREFIX", "clinic:"),
+      connectTimeoutMs: optionalIntEnv("REDIS_CONNECT_TIMEOUT_MS", 2000),
+      commandTimeoutMs: optionalIntEnv("REDIS_COMMAND_TIMEOUT_MS", 1000),
+    }),
+
     rateLimit: Object.freeze({
+      // Limits are always off in the automated test run unless a test turns
+      // them on explicitly.
+      enabled: optionalBoolEnv(
+        "RATE_LIMIT_ENABLED",
+        process.env.NODE_ENV !== "test"
+      ),
+      // What to do when Redis cannot be reached:
+      //   memory - keep limiting with per-process counters (default)
+      //   allow  - stop limiting until Redis is back
+      onRedisError: optionalChoiceEnv(
+        "RATE_LIMIT_ON_REDIS_ERROR",
+        ["memory", "allow"] as const,
+        "memory"
+      ),
       windowMs: optionalIntEnv("RATE_LIMIT_WINDOW_MS", 15 * 60 * 1000), // 15 minutes
-      max: optionalIntEnv("RATE_LIMIT_MAX", 100),
+
+      // Layer 1 - per IP, every request. An abuse backstop, deliberately
+      // generous: a whole clinic can share one public IP.
+      // RATE_LIMIT_MAX is the old name of this setting.
+      max: optionalIntEnvWithLegacy("RATE_LIMIT_IP_MAX", "RATE_LIMIT_MAX", 1500),
+
+      // Layer 2 - authenticated requests, per user and per clinic.
+      userMax: optionalIntEnv("RATE_LIMIT_USER_MAX", 1000),
+      clinicMax: optionalIntEnv("RATE_LIMIT_CLINIC_MAX", 6000),
+
+      // Login: failed attempts per account, plus all attempts per IP.
+      login: Object.freeze({
+        windowMs: optionalIntEnv("RATE_LIMIT_LOGIN_WINDOW_MS", 15 * 60 * 1000),
+        accountMax: optionalIntEnv("RATE_LIMIT_LOGIN_ACCOUNT_MAX", 10),
+        ipMax: optionalIntEnv("RATE_LIMIT_LOGIN_IP_MAX", 100),
+      }),
+
+      // Refresh: separate policy. A session refreshes about once per access
+      // token lifetime, so these can be much more generous than login.
+      refresh: Object.freeze({
+        windowMs: optionalIntEnv("RATE_LIMIT_REFRESH_WINDOW_MS", 15 * 60 * 1000),
+        accountMax: optionalIntEnv("RATE_LIMIT_REFRESH_ACCOUNT_MAX", 30),
+        ipMax: optionalIntEnv("RATE_LIMIT_REFRESH_IP_MAX", 300),
+      }),
+
+      adminAuthMax: optionalIntEnv("RATE_LIMIT_ADMIN_AUTH_MAX", 10),
+      adminWriteMax: optionalIntEnv("RATE_LIMIT_ADMIN_WRITE_MAX", 30),
+      publicWriteMax: optionalIntEnv("RATE_LIMIT_PUBLIC_WRITE_MAX", 20),
+      waitingScreenMax: optionalIntEnv("RATE_LIMIT_WAITING_SCREEN_MAX", 60),
+      waitingScreenWindowMs: optionalIntEnv(
+        "RATE_LIMIT_WAITING_SCREEN_WINDOW_MS",
+        60 * 1000
+      ),
     }),
 
     cors: Object.freeze({

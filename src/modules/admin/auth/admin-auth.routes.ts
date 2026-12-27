@@ -3,12 +3,15 @@
 import { Router } from "express";
 import * as AdminAuthController from "./admin-auth.controller";
 import { adminAuthMiddleware } from "./admin-auth.middleware";
-import { authLimiter } from "../../../middleware/rateLimiter.middleware";
+import {
+  adminLoginLimiters,
+  authLimiter,
+} from "../../../middleware/rateLimiter.middleware";
 
 const router = Router();
 
 // Public — blocks password brute-forcing (10 attempts / 15 min / IP)
-router.post("/login", authLimiter, AdminAuthController.login);
+router.post("/login", ...adminLoginLimiters, AdminAuthController.login);
 
 // Protected — valid admin token required
 router.get("/me", adminAuthMiddleware, AdminAuthController.me);

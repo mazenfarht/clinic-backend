@@ -10,6 +10,7 @@ import {
   UnauthorizedError,
 } from "../../shared/errors/AppError";
 import type { JwtAccessPayload } from "./auth.types";
+import { authenticatedRateLimit } from "../../middleware/rateLimiter.middleware";
 
 // ---------------------------------------------------------------------------
 // Verifies the access token AND checks the user against the database on every
@@ -24,7 +25,7 @@ import type { JwtAccessPayload } from "./auth.types";
 
 export async function authMiddleware(
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
@@ -83,7 +84,8 @@ export async function authMiddleware(
       isClinicAdmin: user.isClinicAdmin,
     };
 
-    next();
+    // Per-user and per-clinic rate limit (replaces counting by IP address).
+    authenticatedRateLimit(req, res, next);
   } catch (err) {
     if (err instanceof AppError) {
       next(err);

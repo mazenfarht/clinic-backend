@@ -59,7 +59,7 @@ query is scoped to the clinic of the signed-in user.
 | ORM and migrations | Prisma 6 |
 | Validation | Zod |
 | Auth | JWT access and refresh tokens, bcrypt password hashing |
-| Hardening | helmet, CORS allow-list, express-rate-limit, compression |
+| Hardening | helmet, CORS allow-list, express-rate-limit (counters in Redis), compression |
 | Logging | winston (daily rotating files) and morgan |
 | Tests | Jest, ts-jest, supertest |
 | Packaging | Docker (multi-stage) and docker compose |
@@ -72,6 +72,8 @@ query is scoped to the clinic of the signed-in user.
 
 - Node.js 22 or newer
 - PostgreSQL 16 (or Docker, see below)
+- Redis 6 or newer for rate limiting. Optional for a single instance, required
+  when you run more than one (see [Rate limits](#rate-limits))
 - npm
 
 ### Run locally
@@ -157,8 +159,22 @@ refuses to start if a required one is missing.
 | `ADMIN_JWT_EXPIRES_IN` | no | `8h` | Platform admin token lifetime (no refresh token) |
 | `BCRYPT_SALT_ROUNDS` | no | `12` | bcrypt cost |
 | `CORS_ORIGIN` | no | `http://localhost:3000` | Allowed origins, comma separated |
-| `RATE_LIMIT_WINDOW_MS` | no | `900000` | Global rate limit window |
-| `RATE_LIMIT_MAX` | no | `100` | Requests per window per IP |
+| `REDIS_URL` | no | | Redis for shared rate-limit counters, e.g. `redis://localhost:6379`. Without it each process counts on its own |
+| `REDIS_KEY_PREFIX` | no | `clinic:` | Prefix for every key the API writes to Redis |
+| `REDIS_CONNECT_TIMEOUT_MS`, `REDIS_COMMAND_TIMEOUT_MS` | no | `2000`, `1000` | How long to wait for Redis before falling back |
+| `RATE_LIMIT_ENABLED` | no | `true` (`false` when `NODE_ENV=test`) | Master switch |
+| `RATE_LIMIT_ON_REDIS_ERROR` | no | `memory` | When Redis is unreachable: `memory` keeps limiting with per-process counters, `allow` stops limiting |
+| `RATE_LIMIT_WINDOW_MS` | no | `900000` | Window for the IP, user and clinic limits |
+| `RATE_LIMIT_IP_MAX` | no | `1500` | Requests per window per IP (old name: `RATE_LIMIT_MAX`) |
+| `RATE_LIMIT_USER_MAX`, `RATE_LIMIT_CLINIC_MAX` | no | `1000`, `6000` | Authenticated requests per window per user and per clinic |
+| `RATE_LIMIT_LOGIN_ACCOUNT_MAX` | no | `10` | Failed logins per account per window |
+| `RATE_LIMIT_LOGIN_IP_MAX` | no | `100` | Login attempts per IP per window |
+| `RATE_LIMIT_LOGIN_WINDOW_MS` | no | `900000` | Window for the two login limits |
+| `RATE_LIMIT_REFRESH_ACCOUNT_MAX`, `RATE_LIMIT_REFRESH_IP_MAX` | no | `30`, `300` | Token refreshes per user and per IP per window |
+| `RATE_LIMIT_REFRESH_WINDOW_MS` | no | `900000` | Window for the two refresh limits |
+| `RATE_LIMIT_ADMIN_AUTH_MAX`, `RATE_LIMIT_ADMIN_WRITE_MAX` | no | `10`, `30` | Platform admin password changes and writes per IP per 15 min |
+| `RATE_LIMIT_PUBLIC_WRITE_MAX` | no | `20` | Public lookup, register and booking per IP per 15 min |
+| `RATE_LIMIT_WAITING_SCREEN_MAX`, `RATE_LIMIT_WAITING_SCREEN_WINDOW_MS` | no | `60`, `60000` | Waiting-room screen requests per IP per window |
 | `CLINIC_TIMEZONE` | no | `Africa/Cairo` | Decides what "today" means for queues and bookings |
 | `LOG_LEVEL` | no | `info` | winston level |
 | `LOG_DIR` | no | `logs` | Log folder |
@@ -262,15 +278,63 @@ Every response uses the same envelope:
 
 For request and response bodies, see [More documentation](#more-documentation).
 
-### Rate limits (per IP)
+### Rate limits
 
-| Scope | Limit |
-| --- | --- |
-| Whole API | `RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW_MS` (100 per 15 min by default) |
-| Login and refresh (clinic and admin) | 10 per 15 min |
-| Public booking writes | 20 per 15 min |
-| Public waiting screen | 60 per minute |
-| Platform admin writes | 30 per 15 min |
+Limits are counted per **account** and per **clinic**, not only per IP address,
+because every employee of a clinic usually shares one public IP. There are three
+layers:
+
+| Layer | Applies to | Default |
+| --- | --- | --- |
+| IP address | Every request. An abuse backstop, deliberately generous | 1500 per 15 min |
+| Account | Login: **failed** attempts per email, from any IP | 10 per 15 min |
+| | Login: all attempts per IP (credential stuffing) | 100 per 15 min |
+| | Token refresh: per user, plus per IP | 30 and 300 per 15 min |
+| User and clinic | Every authenticated request | 1000 per user, 6000 per clinic per 15 min |
+| Public booking | Lookup, register, booking (per IP) | 20 per 15 min |
+| Public waiting screen | Per IP | 60 per minute |
+| Platform admin | Login like clinic login; password change 10 and writes 30 per IP | per 15 min |
+
+Things worth knowing:
+
+- Successful logins are not counted against an account, so twelve colleagues
+  signing in from the same network never block each other.
+- Login and refresh have separate limits. A refresh uses the signed refresh
+  token to find the user, so a forged token cannot use up someone else's limit.
+- Counters in the account limiter are keyed by a hash of the email, so no email
+  address is stored in Redis.
+- An account that is under a brute-force attack is locked for the rest of the
+  window, including for its owner. Lower or raise `RATE_LIMIT_LOGIN_ACCOUNT_MAX`
+  to balance protection and convenience.
+- All values above are environment variables (see the table above).
+
+#### Redis
+
+Counters are stored in Redis so that every backend instance shares them.
+
+```bash
+# local development
+docker run -d --name clinic-redis -p 6379:6379 redis:7-alpine redis-server --save "" --appendonly no
+# then in .env
+REDIS_URL=redis://localhost:6379
+```
+
+`docker compose up` already starts Redis and sets `REDIS_URL` for the API. The
+counters are temporary, so Redis needs no persistence or backup. Use a
+password or TLS (`rediss://`) for a Redis that is reachable from outside your
+private network.
+
+If Redis stops, the API keeps running: by default each instance falls back to
+its own in-memory counters (brute-force protection stays on, but is no longer
+shared between instances), and it switches back by itself when Redis returns.
+Set `RATE_LIMIT_ON_REDIS_ERROR=allow` to stop limiting during an outage
+instead. With `REDIS_URL` unset, every process counts on its own; the server
+logs a warning in production, because two instances would then allow twice the
+limit.
+
+To run the Redis tests: `TEST_REDIS_URL=redis://127.0.0.1:6379/15 npm test`.
+Without `TEST_REDIS_URL` they are skipped. The outage tests also need the
+`redis-server` binary.
 
 ---
 

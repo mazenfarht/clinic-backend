@@ -15,14 +15,27 @@ services:
       timeout: 5s
       retries: 10
 
+  # Rate-limit counters only: temporary data, so no persistence is needed.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build: .
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file: .env
     environment:
       DATABASE_URL: postgresql://clinic:clinic@db:5432/clinic?schema=public
+      REDIS_URL: redis://redis:6379
     ports:
       - "5000:5000"
 

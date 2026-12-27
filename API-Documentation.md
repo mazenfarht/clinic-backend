@@ -118,7 +118,7 @@ Authorization: Bearer <accessToken>
 
 #### `POST /auth/login`
 - **Auth:** none
-- **Rate limit:** 10 attempts / 15 min / IP (`authLimiter`)
+- **Rate limit:** *failed* attempts are limited per account (10 per 15 min by default, from any IP) and all attempts per IP (100 per 15 min). Successful logins do not count against the account. Over the limit: `429`. See the README, "Rate limits".
 - **Body:**
 ```json
 {
@@ -158,7 +158,7 @@ Authorization: Bearer <accessToken>
 
 #### `POST /auth/refresh`
 - **Auth:** none (the refresh token itself is the credential)
-- **Rate limit:** same `authLimiter`
+- **Rate limit:** per user (30 per 15 min) and per IP (300 per 15 min). Separate from the login limit.
 - **Body:**
 ```json
 { "refreshToken": "eyJ..." }

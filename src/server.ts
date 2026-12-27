@@ -6,6 +6,11 @@ import app from "./app";
 import config from "./config";
 import { connectDatabase, disconnectDatabase } from "./config";
 import { logger } from "./middleware/requestLogger.middleware";
+import {
+  closeRateLimitRedis,
+  getRateLimitRedis,
+  isRedisConfigured,
+} from "./shared/redis/rateLimitRedis";
 
 // ---------------------------------------------------------------------------
 // HTTP server
@@ -34,6 +39,7 @@ async function shutdown(signal: string): Promise<void> {
     }
 
     try {
+      await closeRateLimitRedis();
       await disconnectDatabase();
       logger.info("[Server] Shutdown complete");
       process.exit(0);
@@ -89,6 +95,21 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 async function start(): Promise<void> {
   try {
     await connectDatabase();
+
+    // Rate-limit counters: connect now so a problem shows up in the startup log.
+    if (isRedisConfigured()) {
+      const redis = await getRateLimitRedis();
+
+      logger.info(
+        redis
+          ? "[RateLimit] Using Redis for shared rate-limit counters"
+          : "[RateLimit] Redis is not reachable yet - using fallback counters until it is"
+      );
+    } else if (config.isProduction) {
+      logger.warn(
+        "[RateLimit] REDIS_URL is not set: rate-limit counters are kept per process and are not shared between instances"
+      );
+    }
 
     server.listen(config.server.port, config.server.host, () => {
       logger.info("[Server] Started successfully", {
