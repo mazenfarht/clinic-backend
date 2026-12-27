@@ -5,12 +5,14 @@
 // appointment, visit or queue rows.
 
 import bcrypt from "bcrypt";
+import { randomUUID } from "crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../config/database";
 import config from "../../../config";
 import { logger } from "../../../middleware/requestLogger.middleware";
 import { ApiResponse } from "../../../shared/utils/apiResponse";
 import { generatePassword } from "../../../shared/utils/generatePassword";
+import { slugifyClinicName } from "../../../shared/utils/clinicSlug";
 import { ConflictError, NotFoundError } from "../../../shared/errors/AppError";
 import { createDoctor } from "../../doctors/doctors.service";
 import type {
@@ -40,6 +42,7 @@ export const DEFAULT_WORKING_HOURS = {
 const clinicSelect = {
   id: true,
   name: true,
+  slug: true,
   phone: true,
   email: true,
   address: true,
@@ -101,6 +104,26 @@ async function assertClinicNameFree(
   }
 }
 
+// First free slug for this name: "al-nour", then "al-nour-2", ...
+async function nextFreeSlug(
+  tx: Prisma.TransactionClient,
+  name: string
+): Promise<string> {
+  const base =
+    slugifyClinicName(name) || `clinic-${randomUUID().slice(0, 8)}`;
+
+  let slug = base;
+  for (
+    let n = 2;
+    await tx.clinic.findUnique({ where: { slug }, select: { id: true } });
+    n++
+  ) {
+    slug = `${base}-${n}`;
+  }
+
+  return slug;
+}
+
 async function findClinicOrThrow(id: string): Promise<{ id: string }> {
   const clinic = await prisma.clinic.findUnique({
     where: { id },
@@ -130,6 +153,7 @@ export async function createClinic(input: CreateClinicInput, adminId: string) {
     const clinic = await tx.clinic.create({
       data: {
         name: input.clinic.name,
+        slug: await nextFreeSlug(tx, input.clinic.name),
         phone: input.clinic.phone ?? null,
         email: input.clinic.email ?? null,
         address: input.clinic.address ?? null,

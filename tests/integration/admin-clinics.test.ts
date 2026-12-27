@@ -56,8 +56,16 @@ describe("Admin clinics module", () => {
     return { res, body };
   }
 
-  const clinicLogin = (email: string, password: string) =>
-    request(app).post("/api/v1/auth/login").send({ email, password });
+  // Emails are unique within this file, so the user's clinic is unambiguous
+  const clinicLogin = async (email: string, password: string) => {
+    const { clinic } = await prisma.user.findFirstOrThrow({
+      where: { email },
+      select: { clinic: { select: { slug: true } } },
+    });
+    return request(app)
+      .post("/api/v1/auth/login")
+      .send({ clinicSlug: clinic.slug, email, password });
+  };
 
   // -------------------------------------------------------------------------
   describe("authentication", () => {

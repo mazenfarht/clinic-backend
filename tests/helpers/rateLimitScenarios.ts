@@ -26,6 +26,7 @@ export function defineCoreRateLimitSuite(
   describe(`${label}: login`, () => {
     let t: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       t = loadApp(
@@ -35,7 +36,7 @@ export function defineCoreRateLimitSuite(
           RATE_LIMIT_LOGIN_IP_MAX: "200",
         })
       );
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
     });
     afterAll(async () => {
       await t.close();
@@ -45,7 +46,7 @@ export function defineCoreRateLimitSuite(
     const login = (email: string, password: string, forwardedFor?: string) => {
       const req = request(t.app).post(`${API}/auth/login`);
       if (forwardedFor) req.set("X-Forwarded-For", forwardedFor);
-      return req.send({ email, password });
+      return req.send({ clinicSlug, email, password });
     };
 
     it("12 employees behind the same IP can all sign in (the old limit was 10)", async () => {
@@ -122,6 +123,7 @@ export function defineCoreRateLimitSuite(
   describe(`${label}: IP layer`, () => {
     let t: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       t = loadApp(
@@ -133,7 +135,7 @@ export function defineCoreRateLimitSuite(
           RATE_LIMIT_PUBLIC_WRITE_MAX: "3",
         })
       );
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
     });
     afterAll(async () => {
       await t.close();
@@ -147,7 +149,7 @@ export function defineCoreRateLimitSuite(
         const r = await request(t.app)
           .post(`${API}/auth/login`)
           .set("X-Forwarded-For", "203.0.113.7")
-          .send({ email: `account-${i}-${uniq()}@example.com`, password: "guess-Password1!" });
+          .send({ clinicSlug, email: `account-${i}-${uniq()}@example.com`, password: "guess-Password1!" });
         statuses.push(r.status);
       }
 
@@ -157,7 +159,7 @@ export function defineCoreRateLimitSuite(
           await request(t.app)
             .post(`${API}/auth/login`)
             .set("X-Forwarded-For", "203.0.113.8")
-            .send({ email: `other-${uniq()}@example.com`, password: "guess-Password1!" })
+            .send({ clinicSlug, email: `other-${uniq()}@example.com`, password: "guess-Password1!" })
         ).status
       ).toBe(401);
     });
@@ -194,6 +196,7 @@ export function defineCoreRateLimitSuite(
   describe(`${label}: refresh has its own policy`, () => {
     let t: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       t = loadApp(
@@ -203,7 +206,7 @@ export function defineCoreRateLimitSuite(
           RATE_LIMIT_REFRESH_ACCOUNT_MAX: "5",
         })
       );
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
     });
     afterAll(async () => {
       await t.close();
@@ -211,7 +214,7 @@ export function defineCoreRateLimitSuite(
     });
 
     const login = (email: string, password: string) =>
-      request(t.app).post(`${API}/auth/login`).send({ email, password });
+      request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password });
     const refresh = (refreshToken: string) =>
       request(t.app).post(`${API}/auth/refresh`).send({ refreshToken });
 
@@ -262,10 +265,11 @@ export function defineCoreRateLimitSuite(
   describe(`${label}: refresh no longer shares the old limit of 10`, () => {
     let t: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       t = loadApp(limitsOn({ ...baseEnv }));
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
     });
     afterAll(async () => {
       await t.close();
@@ -275,7 +279,7 @@ export function defineCoreRateLimitSuite(
     it("one session can refresh far more than 10 times per window", async () => {
       const u = await createUser(clinicId, "RECEPTIONIST");
       let token = (
-        await request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: DEFAULT_PASSWORD })
+        await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: DEFAULT_PASSWORD })
       ).body.data.tokens.refreshToken;
 
       for (let i = 0; i < 15; i++) {

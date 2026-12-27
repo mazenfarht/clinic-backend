@@ -122,12 +122,12 @@ Authorization: Bearer <accessToken>
 - **Body:**
 ```json
 {
+  "clinicSlug": "demo-clinic",
   "email": "doctor@clinic.com",
-  "password": "string (min 8 chars)",
-  "clinicId": "uuid (optional)"
+  "password": "string (min 8 chars)"
 }
 ```
-> `clinicId` is only required when the same email exists in more than one clinic (email is unique **per clinic**, not globally). If omitted and there's a clash, the server returns `409 Conflict` with "This email is used by more than one clinic. Please provide clinicId."
+> `clinicSlug` identifies the clinic and is resolved before the credentials are checked (email is unique **per clinic**, not globally). It is returned as `clinic.slug` by the platform admin clinic endpoints. A `clinicId` sent in the request is ignored. `email` and `clinicSlug` are trimmed and lowercased.
 
 - **Response (200):**
 ```json
@@ -154,7 +154,7 @@ Authorization: Bearer <accessToken>
   }
 }
 ```
-- **Errors:** `401` wrong email/password, `403` account `isActive: false`, `409` email ambiguous across clinics.
+- **Errors:** `400` missing or malformed field, `401` "Invalid email or password" (also for an unknown or suspended clinic), `403` account `isActive: false`.
 
 #### `POST /auth/refresh`
 - **Auth:** none (the refresh token itself is the credential)

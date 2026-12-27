@@ -10,7 +10,6 @@ import {
   UnauthorizedError,
   NotFoundError,
   ForbiddenError,
-  ConflictError,
 } from "../../shared/errors/AppError";
 import type {
   AuthTokens,
@@ -30,7 +29,7 @@ import type {
 // Constants
 // ---------------------------------------------------------------------------
 
-// A valid bcrypt hash of a random string. Compared against when the email is
+// A valid bcrypt hash of a random string. Compared against when the account is
 // unknown so "no such user" takes as long as "wrong password" (no timing leak).
 const DUMMY_PASSWORD_HASH =
   "$2b$12$zimV.bKWyDRNu96ssOHSve3ZjJfVyc8wUZP43Wewzv/jZHgpafc/C";
@@ -167,52 +166,43 @@ const userPublicSelect = {
 // ---------------------------------------------------------------------------
 // Login
 //
-// The same email can exist in several clinics (unique per clinic). Without a
-// clinicId we check the password against every match, so the right account is
-// picked by its password and an unrelated clinic's account is never used.
+// The same email can exist in several clinics (unique per clinic), so the clinic
+// is resolved from its slug first and the credentials are checked only inside
+// that clinic. Unknown slug, suspended clinic, unknown email and wrong password
+// all produce the same answer.
 // ---------------------------------------------------------------------------
 
 export async function login(
   input: LoginInput,
   meta: SessionMeta = {}
 ): Promise<LoginResult> {
-  const candidates = await prisma.user.findMany({
-    where: {
-      email: input.email,
-      ...(input.clinicId ? { clinicId: input.clinicId } : {}),
-      clinic: { isActive: true },
-    },
-    select: {
-      ...userPublicSelect,
-      passwordHash: true,
-      tokenVersion: true,
-    },
-    take: 5,
+  const clinic = await prisma.clinic.findUnique({
+    where: { slug: input.clinicSlug },
+    select: { id: true, isActive: true },
   });
 
-  if (candidates.length === 0) {
-    await bcrypt.compare(input.password, DUMMY_PASSWORD_HASH);
+  const user = clinic?.isActive
+    ? await prisma.user.findUnique({
+        where: {
+          clinicId_email: { clinicId: clinic.id, email: input.email },
+        },
+        select: {
+          ...userPublicSelect,
+          passwordHash: true,
+          tokenVersion: true,
+        },
+      })
+    : null;
+
+  // Always run one bcrypt comparison so timing does not reveal what was wrong
+  const passwordOk = await bcrypt.compare(
+    input.password,
+    user?.passwordHash ?? DUMMY_PASSWORD_HASH
+  );
+
+  if (!user || !passwordOk) {
     throw new UnauthorizedError("Invalid email or password");
   }
-
-  const matches: typeof candidates = [];
-  for (const candidate of candidates) {
-    if (await bcrypt.compare(input.password, candidate.passwordHash)) {
-      matches.push(candidate);
-    }
-  }
-
-  if (matches.length === 0) {
-    throw new UnauthorizedError("Invalid email or password");
-  }
-
-  if (matches.length > 1) {
-    throw new ConflictError(
-      "This email is used by more than one clinic. Please provide clinicId."
-    );
-  }
-
-  const user = matches[0];
 
   // Checked only AFTER the password, so a deactivated account is not revealed
   // to someone who does not know the password.

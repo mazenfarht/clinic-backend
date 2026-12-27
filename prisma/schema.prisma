@@ -41,6 +41,8 @@ enum QueueStatus {
 model Clinic {
   id        String   @id @default(uuid())
   name      String
+  // Tenant identifier used at login. Set once at creation.
+  slug      String   @unique
   phone     String?
   email     String?
   address   String?
@@ -112,6 +114,8 @@ model User {
   queueEntriesCreated QueueEntry[]  @relation("QueueEntryCreatedBy")
   queueEntriesUpdated QueueEntry[]  @relation("QueueEntryUpdatedBy")
 
+// NOTE: emails are stored trimmed and lowercased. A unique index on
+// (clinicId, lower(btrim(email))) is managed manually in migrations.
   @@unique([clinicId, email])
   @@index([clinicId])
   @@map("users")

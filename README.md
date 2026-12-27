@@ -252,9 +252,9 @@ Every response uses the same envelope:
 
 ### Authentication flow
 
-1. `POST /auth/login` with `{ "email", "password" }` returns an access token
-   and a refresh token. If the same email exists in more than one clinic, also
-   send `clinicId`.
+1. `POST /auth/login` with `{ "clinicSlug", "email", "password" }` returns an
+   access token and a refresh token. The slug identifies the clinic; the same
+   email may exist in several clinics.
 2. Send the access token on every request. It lasts 15 minutes by default.
 3. When it expires, call `POST /auth/refresh` with the refresh token.
 4. `POST /auth/logout` revokes the refresh token.
@@ -482,6 +482,26 @@ Checklist:
 6. Put the API behind HTTPS. `trust proxy` is set to 1, so run it behind one
    reverse proxy or load balancer so rate limiting sees real client IPs.
 7. Use `GET /api/v1/health` for health checks.
+
+### Upgrading to clinic-slug login
+
+The `clinic_slug_and_normalized_email` migration gives every clinic a slug
+(from its name), lowercases and trims stored login emails, and stops without
+changing anything if two accounts of one clinic would then collide. Check for
+that before deploying (no rows means safe):
+
+```sql
+SELECT "clinicId", array_agg("id") AS user_ids
+FROM "users"
+GROUP BY "clinicId", lower(btrim("email", E' \t\n\r\f\x0B'))
+HAVING count(*) > 1;
+```
+
+If it did stop, change the email of all but one account in each group, run
+`npx prisma migrate resolve --rolled-back 20261227120000_clinic_slug_and_normalized_email`,
+then deploy again. Afterwards list the slugs with
+`SELECT "name", "slug" FROM "clinics";`. Login now requires `clinicSlug`, so
+deploy the frontend change together with the backend.
 
 ---
 

@@ -6,8 +6,9 @@ import {
 } from "../../../src/modules/auth/auth.validation";
 
 describe("loginSchema", () => {
-  it("accepts a valid email/password", () => {
+  it("accepts a valid slug/email/password", () => {
     const result = loginSchema.safeParse({
+      clinicSlug: "al-nour",
       email: "doctor@example.com",
       password: "password123",
     });
@@ -16,6 +17,7 @@ describe("loginSchema", () => {
 
   it("rejects an invalid email", () => {
     const result = loginSchema.safeParse({
+      clinicSlug: "al-nour",
       email: "not-an-email",
       password: "password123",
     });
@@ -24,6 +26,7 @@ describe("loginSchema", () => {
 
   it("rejects a password shorter than 8 characters", () => {
     const result = loginSchema.safeParse({
+      clinicSlug: "al-nour",
       email: "doctor@example.com",
       password: "short",
     });
@@ -31,8 +34,33 @@ describe("loginSchema", () => {
   });
 
   it("rejects a missing email", () => {
-    const result = loginSchema.safeParse({ password: "password123" });
+    const result = loginSchema.safeParse({
+      clinicSlug: "al-nour",
+      password: "password123",
+    });
     expect(result.success).toBe(false);
+  });
+
+  it("requires clinicSlug", () => {
+    const result = loginSchema.safeParse({
+      email: "doctor@example.com",
+      password: "password123",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("normalizes slug and email, and drops clinicId", () => {
+    const result = loginSchema.parse({
+      clinicSlug: " Al-Nour ",
+      email: "  Doctor@Example.COM ",
+      password: "password123",
+      clinicId: "11111111-1111-1111-1111-111111111111",
+    });
+    expect(result).toEqual({
+      clinicSlug: "al-nour",
+      email: "doctor@example.com",
+      password: "password123",
+    });
   });
 });
 

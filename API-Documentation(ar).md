@@ -117,12 +117,12 @@ Authorization: Bearer <accessToken>
 - **Body:**
 ```json
 {
+  "clinicSlug": "demo-clinic",
   "email": "doctor@clinic.com",
-  "password": "string (min 8 chars)",
-  "clinicId": "uuid (اختياري)"
+  "password": "string (min 8 chars)"
 }
 ```
-> `clinicId` مطلوب بس لو نفس الإيميل موجود في أكتر من عيادة (الإيميل unique على مستوى العيادة مش على مستوى النظام كله). لو مبعتوش وفيه تعارض، الرد هيكون `409 Conflict` ورسالة "This email is used by more than one clinic. Please provide clinicId."
+> `clinicSlug` هو اللي بيحدد العيادة، وبيتحدد قبل التحقق من الإيميل والباسورد (الإيميل unique على مستوى العيادة مش على مستوى النظام كله). بتلاقيه في `clinic.slug` في endpoints العيادات بتاعة الـ platform admin. أي `clinicId` مبعوت في الـ request بيتم تجاهله. الـ `email` و `clinicSlug` بيتعملهم trim و lowercase.
 - **Response (200):**
 ```json
 {
@@ -148,7 +148,7 @@ Authorization: Bearer <accessToken>
   }
 }
 ```
-- **أخطاء:** `401` لو الإيميل أو الباسورد غلط، `403` لو الحساب `isActive: false`، `409` لو الإيميل مكرر في أكتر من عيادة.
+- **أخطاء:** `400` لو فيه حقل ناقص أو شكله غلط، `401` "Invalid email or password" (وكمان لو العيادة مش موجودة أو موقوفة)، `403` لو الحساب `isActive: false`.
 
 #### `POST /auth/refresh`
 - **Auth:** لا (لكن بياخد الـ refresh token في الـ body)

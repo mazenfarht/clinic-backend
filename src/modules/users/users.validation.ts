@@ -8,7 +8,12 @@ import { passwordComplexitySchema } from "../auth/auth.validation";
 // ---------------------------------------------------------------------------
 
 export const createReceptionistSchema = z.object({
-  email: z.string().min(1, "Email is required").email("Invalid email address"),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Email is required")
+    .email("Invalid email address"),
 
   password: passwordComplexitySchema,
 

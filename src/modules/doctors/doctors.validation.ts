@@ -20,7 +20,12 @@ const appointmentDuration = z
 
 // POST /doctors — creates the login account AND the doctor profile together
 export const createDoctorSchema = z.object({
-  email: z.string().min(1, "Email is required").email("Invalid email address"),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Email is required")
+    .email("Invalid email address"),
   password: passwordComplexitySchema,
   fullName: z
     .string()

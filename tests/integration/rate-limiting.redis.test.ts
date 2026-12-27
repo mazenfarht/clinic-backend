@@ -61,6 +61,7 @@ describeWithRedis("rate limiting with Redis", () => {
     let a: TestApp;
     let b: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       const env = limitsOn({
@@ -71,7 +72,7 @@ describeWithRedis("rate limiting with Redis", () => {
       });
       a = loadApp(env);
       b = loadApp(env);
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
       await createClinicSettings(clinicId);
     });
     afterAll(async () => {
@@ -83,7 +84,7 @@ describeWithRedis("rate limiting with Redis", () => {
     it("failed logins are counted across instances", async () => {
       const u = await createUser(clinicId, "RECEPTIONIST");
       const attempt = (t: TestApp) =>
-        request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: "guess-Password1!" });
+        request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: "guess-Password1!" });
 
       expect((await attempt(a)).status).toBe(401);
       expect((await attempt(b)).status).toBe(401);
@@ -113,10 +114,11 @@ describeWithRedis("rate limiting with Redis", () => {
   describe("what is stored in Redis", () => {
     let t: TestApp;
     let clinicId: string;
+    let clinicSlug: string;
 
     beforeAll(async () => {
       t = loadApp(limitsOn({ ...redisEnv, RATE_LIMIT_LOGIN_ACCOUNT_MAX: "5" }));
-      clinicId = (await createClinic()).id;
+      ({ id: clinicId, slug: clinicSlug } = await createClinic());
     });
     afterAll(async () => {
       await t.close();
@@ -126,7 +128,7 @@ describeWithRedis("rate limiting with Redis", () => {
     it("keys contain no email address and expire with the window", async () => {
       const email = `Secret.Person.${uniq()}@Example.com`;
 
-      await request(t.app).post(`${API}/auth/login`).send({ email, password: "guess-Password1!" });
+      await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password: "guess-Password1!" });
 
       const keys = await inspector.keys(`${prefix}rl:login-account:*`);
       const mine = keys.filter((k) => !k.toLowerCase().includes("secret"));
@@ -150,6 +152,7 @@ describeWithRedisServer("when Redis fails", () => {
   const failPrefix = `rlfail-${uniq()}:`;
   let server: ChildProcess | null = null;
   let clinicId: string;
+  let clinicSlug: string;
 
   const startRedis = async () => {
     server = spawn("redis-server", ["--port", String(PORT), "--save", "", "--appendonly", "no"], {
@@ -183,7 +186,7 @@ describeWithRedisServer("when Redis fails", () => {
   };
 
   beforeAll(async () => {
-    clinicId = (await createClinic()).id;
+    ({ id: clinicId, slug: clinicSlug } = await createClinic());
   });
   afterAll(async () => {
     await stopRedis();
@@ -213,7 +216,7 @@ describeWithRedisServer("when Redis fails", () => {
       const colleague = await createUser(clinicId, "RECEPTIONIST");
       const victim = await createUser(clinicId, "RECEPTIONIST");
       const login = (email: string, password: string) =>
-        request(t.app).post(`${API}/auth/login`).send({ email, password });
+        request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password });
 
       // 1. healthy: counters are in Redis
       expect((await login(victim.email, "guess-Password1!")).status).toBe(401);
@@ -262,7 +265,7 @@ describeWithRedisServer("when Redis fails", () => {
       const statuses = [];
       for (let i = 0; i < 6; i++) {
         statuses.push(
-          (await request(t.app).post(`${API}/auth/login`).send({ email, password: "guess-Password1!" })).status
+          (await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password: "guess-Password1!" })).status
         );
       }
 
@@ -283,7 +286,7 @@ describeWithRedisServer("when Redis fails", () => {
     try {
       const u = await createUser(clinicId, "RECEPTIONIST");
       expect(
-        (await request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: DEFAULT_PASSWORD })).status
+        (await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: DEFAULT_PASSWORD })).status
       ).toBe(200);
       expect((await request(t.app).get(`${API}/health`)).status).toBe(200);
       await sleep(300);

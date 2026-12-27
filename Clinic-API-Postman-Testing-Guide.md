@@ -119,6 +119,7 @@ Every response is wrapped:
 **Request Body:**
 ```json
 {
+  "clinicSlug": "demo-clinic",
   "email": "doctor@clinic.com",
   "password": "Password@123"
 }
@@ -128,6 +129,7 @@ Every response is wrapped:
 
 | Field | Required | Rules |
 |---|---|---|
+| `clinicSlug` | Yes | The clinic's slug, lowercased and trimmed |
 | `email` | Yes | Valid email format, lowercased and trimmed |
 | `password` | Yes | Non-empty string |
 
@@ -164,8 +166,8 @@ Every response is wrapped:
 
 | Status | Message | Meaning |
 |---|---|---|
-| `400` | Validation failed | Missing or malformed email/password |
-| `401` | Invalid email or password | Wrong credentials |
+| `400` | Validation failed | Missing or malformed clinicSlug/email/password |
+| `401` | Invalid email or password | Wrong credentials, or unknown/suspended clinic |
 | `403` | Your account has been deactivated. Please contact your administrator | Account disabled |
 
 **Prerequisites:** A user account must already exist in the database (seeded).
@@ -2345,7 +2347,7 @@ Step 9: View Patient Profile (should show appointment + visit)
 ### Step-by-step:
 
 **Step 1 — Login**
-- `POST /auth/login` with `{ email, password }`
+- `POST /auth/login` with `{ clinicSlug, email, password }`
 - ✅ Save `data.tokens.accessToken` → `{{accessToken}}`
 - ✅ Save `data.tokens.refreshToken` → `{{refreshToken}}`
 

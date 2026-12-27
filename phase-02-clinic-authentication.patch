@@ -1,0 +1,1288 @@
+diff --git a/API-Documentation(ar).md b/API-Documentation(ar).md
+index 794a936..df1e6cd 100644
+--- a/API-Documentation(ar).md
++++ b/API-Documentation(ar).md
+@@ -117,12 +117,12 @@ Authorization: Bearer <accessToken>
+ - **Body:**
+ ```json
+ {
++  "clinicSlug": "demo-clinic",
+   "email": "doctor@clinic.com",
+-  "password": "string (min 8 chars)",
+-  "clinicId": "uuid (اختياري)"
++  "password": "string (min 8 chars)"
+ }
+ ```
+-> `clinicId` مطلوب بس لو نفس الإيميل موجود في أكتر من عيادة (الإيميل unique على مستوى العيادة مش على مستوى النظام كله). لو مبعتوش وفيه تعارض، الرد هيكون `409 Conflict` ورسالة "This email is used by more than one clinic. Please provide clinicId."
++> `clinicSlug` هو اللي بيحدد العيادة، وبيتحدد قبل التحقق من الإيميل والباسورد (الإيميل unique على مستوى العيادة مش على مستوى النظام كله). بتلاقيه في `clinic.slug` في endpoints العيادات بتاعة الـ platform admin. أي `clinicId` مبعوت في الـ request بيتم تجاهله. الـ `email` و `clinicSlug` بيتعملهم trim و lowercase.
+ - **Response (200):**
+ ```json
+ {
+@@ -148,7 +148,7 @@ Authorization: Bearer <accessToken>
+   }
+ }
+ ```
+-- **أخطاء:** `401` لو الإيميل أو الباسورد غلط، `403` لو الحساب `isActive: false`، `409` لو الإيميل مكرر في أكتر من عيادة.
++- **أخطاء:** `400` لو فيه حقل ناقص أو شكله غلط، `401` "Invalid email or password" (وكمان لو العيادة مش موجودة أو موقوفة)، `403` لو الحساب `isActive: false`.
+ 
+ #### `POST /auth/refresh`
+ - **Auth:** لا (لكن بياخد الـ refresh token في الـ body)
+diff --git a/API-Documentation.md b/API-Documentation.md
+index fc918d6..d44f560 100644
+--- a/API-Documentation.md
++++ b/API-Documentation.md
+@@ -122,12 +122,12 @@ Authorization: Bearer <accessToken>
+ - **Body:**
+ ```json
+ {
++  "clinicSlug": "demo-clinic",
+   "email": "doctor@clinic.com",
+-  "password": "string (min 8 chars)",
+-  "clinicId": "uuid (optional)"
++  "password": "string (min 8 chars)"
+ }
+ ```
+-> `clinicId` is only required when the same email exists in more than one clinic (email is unique **per clinic**, not globally). If omitted and there's a clash, the server returns `409 Conflict` with "This email is used by more than one clinic. Please provide clinicId."
++> `clinicSlug` identifies the clinic and is resolved before the credentials are checked (email is unique **per clinic**, not globally). It is returned as `clinic.slug` by the platform admin clinic endpoints. A `clinicId` sent in the request is ignored. `email` and `clinicSlug` are trimmed and lowercased.
+ 
+ - **Response (200):**
+ ```json
+@@ -154,7 +154,7 @@ Authorization: Bearer <accessToken>
+   }
+ }
+ ```
+-- **Errors:** `401` wrong email/password, `403` account `isActive: false`, `409` email ambiguous across clinics.
++- **Errors:** `400` missing or malformed field, `401` "Invalid email or password" (also for an unknown or suspended clinic), `403` account `isActive: false`.
+ 
+ #### `POST /auth/refresh`
+ - **Auth:** none (the refresh token itself is the credential)
+diff --git a/Clinic-API-Postman-Testing-Guide.md b/Clinic-API-Postman-Testing-Guide.md
+index 1b78ed1..54bc655 100644
+--- a/Clinic-API-Postman-Testing-Guide.md
++++ b/Clinic-API-Postman-Testing-Guide.md
+@@ -119,6 +119,7 @@ Every response is wrapped:
+ **Request Body:**
+ ```json
+ {
++  "clinicSlug": "demo-clinic",
+   "email": "doctor@clinic.com",
+   "password": "Password@123"
+ }
+@@ -128,6 +129,7 @@ Every response is wrapped:
+ 
+ | Field | Required | Rules |
+ |---|---|---|
++| `clinicSlug` | Yes | The clinic's slug, lowercased and trimmed |
+ | `email` | Yes | Valid email format, lowercased and trimmed |
+ | `password` | Yes | Non-empty string |
+ 
+@@ -164,8 +166,8 @@ Every response is wrapped:
+ 
+ | Status | Message | Meaning |
+ |---|---|---|
+-| `400` | Validation failed | Missing or malformed email/password |
+-| `401` | Invalid email or password | Wrong credentials |
++| `400` | Validation failed | Missing or malformed clinicSlug/email/password |
++| `401` | Invalid email or password | Wrong credentials, or unknown/suspended clinic |
+ | `403` | Your account has been deactivated. Please contact your administrator | Account disabled |
+ 
+ **Prerequisites:** A user account must already exist in the database (seeded).
+@@ -2345,7 +2347,7 @@ Step 9: View Patient Profile (should show appointment + visit)
+ ### Step-by-step:
+ 
+ **Step 1 — Login**
+-- `POST /auth/login` with `{ email, password }`
++- `POST /auth/login` with `{ clinicSlug, email, password }`
+ - ✅ Save `data.tokens.accessToken` → `{{accessToken}}`
+ - ✅ Save `data.tokens.refreshToken` → `{{refreshToken}}`
+ 
+diff --git a/README.md b/README.md
+index 016337a..486aaca 100644
+--- a/README.md
++++ b/README.md
+@@ -252,9 +252,9 @@ Every response uses the same envelope:
+ 
+ ### Authentication flow
+ 
+-1. `POST /auth/login` with `{ "email", "password" }` returns an access token
+-   and a refresh token. If the same email exists in more than one clinic, also
+-   send `clinicId`.
++1. `POST /auth/login` with `{ "clinicSlug", "email", "password" }` returns an
++   access token and a refresh token. The slug identifies the clinic; the same
++   email may exist in several clinics.
+ 2. Send the access token on every request. It lasts 15 minutes by default.
+ 3. When it expires, call `POST /auth/refresh` with the refresh token.
+ 4. `POST /auth/logout` revokes the refresh token.
+@@ -483,6 +483,26 @@ Checklist:
+    reverse proxy or load balancer so rate limiting sees real client IPs.
+ 7. Use `GET /api/v1/health` for health checks.
+ 
++### Upgrading to clinic-slug login
++
++The `clinic_slug_and_normalized_email` migration gives every clinic a slug
++(from its name), lowercases and trims stored login emails, and stops without
++changing anything if two accounts of one clinic would then collide. Check for
++that before deploying (no rows means safe):
++
++```sql
++SELECT "clinicId", array_agg("id") AS user_ids
++FROM "users"
++GROUP BY "clinicId", lower(btrim("email", E' \t\n\r\f\x0B'))
++HAVING count(*) > 1;
++```
++
++If it did stop, change the email of all but one account in each group, run
++`npx prisma migrate resolve --rolled-back 20261227120000_clinic_slug_and_normalized_email`,
++then deploy again. Afterwards list the slugs with
++`SELECT "name", "slug" FROM "clinics";`. Login now requires `clinicSlug`, so
++deploy the frontend change together with the backend.
++
+ ---
+ 
+ ## Security notes
+diff --git a/prisma/migrations/20261227120000_clinic_slug_and_normalized_email/migration.sql b/prisma/migrations/20261227120000_clinic_slug_and_normalized_email/migration.sql
+new file mode 100644
+index 0000000..59db246
+--- /dev/null
++++ b/prisma/migrations/20261227120000_clinic_slug_and_normalized_email/migration.sql
+@@ -0,0 +1,67 @@
++-- Multi-clinic authentication: clinic slug + normalized user emails ----------
++-- All or nothing: Prisma sends the file as one multi-statement query, which
++-- PostgreSQL runs as a single transaction. No explicit BEGIN/COMMIT, so that the
++-- real error (not "transaction is aborted") is reported.
++LOCK TABLE "clinics", "users" IN SHARE ROW EXCLUSIVE MODE;
++
++-- Stop if two accounts of one clinic differ only by case / surrounding
++-- whitespace. Accounts are never merged or deleted automatically.
++DO $$
++DECLARE
++  duplicates TEXT;
++BEGIN
++  SELECT string_agg(format('clinic %s: users %s', d."clinicId", d."ids"), '; ')
++  INTO duplicates
++  FROM (
++    SELECT "clinicId", string_agg("id", ', ' ORDER BY "createdAt", "id") AS "ids"
++    FROM "users"
++    GROUP BY "clinicId", lower(btrim("email", E' \t\n\r\f\x0B'))
++    HAVING count(*) > 1
++  ) d;
++
++  IF duplicates IS NOT NULL THEN
++    RAISE EXCEPTION 'Duplicate emails after normalization, nothing was changed. Give all but one account of each group a different email, then retry. %', duplicates;
++  END IF;
++END $$;
++
++-- Store existing login emails in their normalized form (same account, same
++-- password, same sessions).
++UPDATE "users"
++SET "email" = lower(btrim("email", E' \t\n\r\f\x0B'))
++WHERE "email" <> lower(btrim("email", E' \t\n\r\f\x0B'));
++
++-- Expression index, managed manually (Prisma cannot express it).
++CREATE UNIQUE INDEX "users_clinicId_email_normalized_key"
++  ON "users"("clinicId", lower(btrim("email", E' \t\n\r\f\x0B')));
++
++ALTER TABLE "clinics" ADD COLUMN "slug" TEXT;
++
++-- Backfill: slug from the clinic name (same rule as slugifyClinicName). Names
++-- with no latin letters or digits get "clinic-<8 characters of the id>".
++DO $$
++DECLARE
++  c RECORD;
++  base TEXT;
++  candidate TEXT;
++  n INTEGER;
++BEGIN
++  FOR c IN SELECT "id", "name" FROM "clinics" ORDER BY "createdAt", "id" LOOP
++    base := btrim(left(btrim(regexp_replace(lower(c."name"), '[^a-z0-9]+', '-', 'g'), '-'), 50), '-');
++    IF base = '' THEN
++      base := 'clinic-' || left(replace(c."id", '-', ''), 8);
++    END IF;
++
++    candidate := base;
++    n := 2;
++    WHILE EXISTS (SELECT 1 FROM "clinics" WHERE "slug" = candidate) LOOP
++      candidate := base || '-' || n;
++      n := n + 1;
++    END LOOP;
++
++    UPDATE "clinics" SET "slug" = candidate WHERE "id" = c."id";
++  END LOOP;
++END $$;
++
++ALTER TABLE "clinics" ALTER COLUMN "slug" SET NOT NULL;
++
++CREATE UNIQUE INDEX "clinics_slug_key" ON "clinics"("slug");
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 6e95b0c..1c059a1 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -41,6 +41,8 @@ enum QueueStatus {
+ model Clinic {
+   id        String   @id @default(uuid())
+   name      String
++  // Tenant identifier used at login. Set once at creation.
++  slug      String   @unique
+   phone     String?
+   email     String?
+   address   String?
+@@ -112,6 +114,8 @@ model User {
+   queueEntriesCreated QueueEntry[]  @relation("QueueEntryCreatedBy")
+   queueEntriesUpdated QueueEntry[]  @relation("QueueEntryUpdatedBy")
+ 
++// NOTE: emails are stored trimmed and lowercased. A unique index on
++// (clinicId, lower(btrim(email))) is managed manually in migrations.
+   @@unique([clinicId, email])
+   @@index([clinicId])
+   @@map("users")
+diff --git a/prisma/seed.ts b/prisma/seed.ts
+index b489a58..3d018a6 100644
+--- a/prisma/seed.ts
++++ b/prisma/seed.ts
+@@ -62,7 +62,9 @@ async function seedSuperAdmin(): Promise<void> {
+ async function main() {
+   await seedSuperAdmin();
+ 
+-  const email = process.env.SEED_DOCTOR_EMAIL ?? "doctor@clinic.com";
++  const email = (process.env.SEED_DOCTOR_EMAIL ?? "doctor@clinic.com")
++    .trim()
++    .toLowerCase();
+   const password = process.env.SEED_DOCTOR_PASSWORD ?? "ChangeMe123!";
+ 
+   let clinic = await prisma.clinic.findFirst({
+@@ -73,6 +75,7 @@ async function main() {
+     clinic = await prisma.clinic.create({
+       data: {
+         name: "Demo Clinic",
++        slug: "demo-clinic",
+         settings: {
+           create: {
+             workingHours: {
+@@ -126,6 +129,7 @@ async function main() {
+ 
+   console.log("Seed complete");
+   console.log(`  clinicId : ${clinic.id}`);
++  console.log(`  slug     : ${clinic.slug}`);
+   console.log(`  doctors  : ${doctors.map((d) => d.email).join(", ")}`);
+ }
+ 
+diff --git a/src/modules/admin/clinics/admin-clinics.service.ts b/src/modules/admin/clinics/admin-clinics.service.ts
+index 40cfcc8..e671e85 100644
+--- a/src/modules/admin/clinics/admin-clinics.service.ts
++++ b/src/modules/admin/clinics/admin-clinics.service.ts
+@@ -5,12 +5,14 @@
+ // appointment, visit or queue rows.
+ 
+ import bcrypt from "bcrypt";
++import { randomUUID } from "crypto";
+ import type { Prisma } from "@prisma/client";
+ import prisma from "../../../config/database";
+ import config from "../../../config";
+ import { logger } from "../../../middleware/requestLogger.middleware";
+ import { ApiResponse } from "../../../shared/utils/apiResponse";
+ import { generatePassword } from "../../../shared/utils/generatePassword";
++import { slugifyClinicName } from "../../../shared/utils/clinicSlug";
+ import { ConflictError, NotFoundError } from "../../../shared/errors/AppError";
+ import { createDoctor } from "../../doctors/doctors.service";
+ import type {
+@@ -40,6 +42,7 @@ export const DEFAULT_WORKING_HOURS = {
+ const clinicSelect = {
+   id: true,
+   name: true,
++  slug: true,
+   phone: true,
+   email: true,
+   address: true,
+@@ -101,6 +104,26 @@ async function assertClinicNameFree(
+   }
+ }
+ 
++// First free slug for this name: "al-nour", then "al-nour-2", ...
++async function nextFreeSlug(
++  tx: Prisma.TransactionClient,
++  name: string
++): Promise<string> {
++  const base =
++    slugifyClinicName(name) || `clinic-${randomUUID().slice(0, 8)}`;
++
++  let slug = base;
++  for (
++    let n = 2;
++    await tx.clinic.findUnique({ where: { slug }, select: { id: true } });
++    n++
++  ) {
++    slug = `${base}-${n}`;
++  }
++
++  return slug;
++}
++
+ async function findClinicOrThrow(id: string): Promise<{ id: string }> {
+   const clinic = await prisma.clinic.findUnique({
+     where: { id },
+@@ -130,6 +153,7 @@ export async function createClinic(input: CreateClinicInput, adminId: string) {
+     const clinic = await tx.clinic.create({
+       data: {
+         name: input.clinic.name,
++        slug: await nextFreeSlug(tx, input.clinic.name),
+         phone: input.clinic.phone ?? null,
+         email: input.clinic.email ?? null,
+         address: input.clinic.address ?? null,
+diff --git a/src/modules/auth/auth.service.ts b/src/modules/auth/auth.service.ts
+index d00b604..08f3b0b 100644
+--- a/src/modules/auth/auth.service.ts
++++ b/src/modules/auth/auth.service.ts
+@@ -10,7 +10,6 @@ import {
+   UnauthorizedError,
+   NotFoundError,
+   ForbiddenError,
+-  ConflictError,
+ } from "../../shared/errors/AppError";
+ import type {
+   AuthTokens,
+@@ -30,7 +29,7 @@ import type {
+ // Constants
+ // ---------------------------------------------------------------------------
+ 
+-// A valid bcrypt hash of a random string. Compared against when the email is
++// A valid bcrypt hash of a random string. Compared against when the account is
+ // unknown so "no such user" takes as long as "wrong password" (no timing leak).
+ const DUMMY_PASSWORD_HASH =
+   "$2b$12$zimV.bKWyDRNu96ssOHSve3ZjJfVyc8wUZP43Wewzv/jZHgpafc/C";
+@@ -167,53 +166,44 @@ const userPublicSelect = {
+ // ---------------------------------------------------------------------------
+ // Login
+ //
+-// The same email can exist in several clinics (unique per clinic). Without a
+-// clinicId we check the password against every match, so the right account is
+-// picked by its password and an unrelated clinic's account is never used.
++// The same email can exist in several clinics (unique per clinic), so the clinic
++// is resolved from its slug first and the credentials are checked only inside
++// that clinic. Unknown slug, suspended clinic, unknown email and wrong password
++// all produce the same answer.
+ // ---------------------------------------------------------------------------
+ 
+ export async function login(
+   input: LoginInput,
+   meta: SessionMeta = {}
+ ): Promise<LoginResult> {
+-  const candidates = await prisma.user.findMany({
+-    where: {
+-      email: input.email,
+-      ...(input.clinicId ? { clinicId: input.clinicId } : {}),
+-      clinic: { isActive: true },
+-    },
+-    select: {
+-      ...userPublicSelect,
+-      passwordHash: true,
+-      tokenVersion: true,
+-    },
+-    take: 5,
++  const clinic = await prisma.clinic.findUnique({
++    where: { slug: input.clinicSlug },
++    select: { id: true, isActive: true },
+   });
+ 
+-  if (candidates.length === 0) {
+-    await bcrypt.compare(input.password, DUMMY_PASSWORD_HASH);
+-    throw new UnauthorizedError("Invalid email or password");
+-  }
+-
+-  const matches: typeof candidates = [];
+-  for (const candidate of candidates) {
+-    if (await bcrypt.compare(input.password, candidate.passwordHash)) {
+-      matches.push(candidate);
+-    }
+-  }
++  const user = clinic?.isActive
++    ? await prisma.user.findUnique({
++        where: {
++          clinicId_email: { clinicId: clinic.id, email: input.email },
++        },
++        select: {
++          ...userPublicSelect,
++          passwordHash: true,
++          tokenVersion: true,
++        },
++      })
++    : null;
++
++  // Always run one bcrypt comparison so timing does not reveal what was wrong
++  const passwordOk = await bcrypt.compare(
++    input.password,
++    user?.passwordHash ?? DUMMY_PASSWORD_HASH
++  );
+ 
+-  if (matches.length === 0) {
++  if (!user || !passwordOk) {
+     throw new UnauthorizedError("Invalid email or password");
+   }
+ 
+-  if (matches.length > 1) {
+-    throw new ConflictError(
+-      "This email is used by more than one clinic. Please provide clinicId."
+-    );
+-  }
+-
+-  const user = matches[0];
+-
+   // Checked only AFTER the password, so a deactivated account is not revealed
+   // to someone who does not know the password.
+   if (!user.isActive) {
+diff --git a/src/modules/auth/auth.validation.ts b/src/modules/auth/auth.validation.ts
+index c889d04..d8cac8f 100644
+--- a/src/modules/auth/auth.validation.ts
++++ b/src/modules/auth/auth.validation.ts
+@@ -20,15 +20,25 @@ export const passwordComplexitySchema = z
+   );
+ 
+ export const loginSchema = z.object({
+-  email: z.string().min(1, "Email is required").email("Invalid email"),
++  // Identifies the clinic; resolved before the credentials are checked
++  clinicSlug: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .min(1, "Clinic slug is required")
++    .max(100, "Clinic slug is too long"),
++
++  email: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .min(1, "Email is required")
++    .email("Invalid email"),
+ 
+   password: z
+     .string()
+     .min(1, "Password is required")
+     .min(8, "Password must be at least 8 characters"),
+-
+-  // Only needed when the same email exists in more than one clinic
+-  clinicId: z.string().uuid("Invalid clinic ID format").optional(),
+ });
+ 
+ export const refreshTokenSchema = z.object({
+diff --git a/src/modules/doctors/doctors.validation.ts b/src/modules/doctors/doctors.validation.ts
+index efd612d..e0781b2 100644
+--- a/src/modules/doctors/doctors.validation.ts
++++ b/src/modules/doctors/doctors.validation.ts
+@@ -20,7 +20,12 @@ const appointmentDuration = z
+ 
+ // POST /doctors — creates the login account AND the doctor profile together
+ export const createDoctorSchema = z.object({
+-  email: z.string().min(1, "Email is required").email("Invalid email address"),
++  email: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .min(1, "Email is required")
++    .email("Invalid email address"),
+   password: passwordComplexitySchema,
+   fullName: z
+     .string()
+diff --git a/src/modules/users/users.validation.ts b/src/modules/users/users.validation.ts
+index d93cc90..998de2d 100644
+--- a/src/modules/users/users.validation.ts
++++ b/src/modules/users/users.validation.ts
+@@ -8,7 +8,12 @@ import { passwordComplexitySchema } from "../auth/auth.validation";
+ // ---------------------------------------------------------------------------
+ 
+ export const createReceptionistSchema = z.object({
+-  email: z.string().min(1, "Email is required").email("Invalid email address"),
++  email: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .min(1, "Email is required")
++    .email("Invalid email address"),
+ 
+   password: passwordComplexitySchema,
+ 
+diff --git a/src/shared/utils/clinicSlug.ts b/src/shared/utils/clinicSlug.ts
+new file mode 100644
+index 0000000..e32f0bc
+--- /dev/null
++++ b/src/shared/utils/clinicSlug.ts
+@@ -0,0 +1,14 @@
++// src/shared/utils/clinicSlug.ts
++//
++// The slug identifies a clinic at login. It is derived from the clinic name
++// once, when the clinic is created, and does not change on rename. The same
++// rule is used by the backfill in the clinic_slug migration.
++
++export function slugifyClinicName(name: string): string {
++  return name
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, "-")
++    .replace(/^-+|-+$/g, "")
++    .slice(0, 50)
++    .replace(/-+$/, "");
++}
+diff --git a/tests/helpers/factories.ts b/tests/helpers/factories.ts
+index b040095..0bbd79b 100644
+--- a/tests/helpers/factories.ts
++++ b/tests/helpers/factories.ts
+@@ -10,6 +10,7 @@ export const DEFAULT_PASSWORD = "Str0ng!Passw0rd";
+ export interface TestClinic {
+   id: string;
+   name: string;
++  slug: string;
+ }
+ 
+ export interface TestUser {
+@@ -29,10 +30,11 @@ export async function createClinic(
+   const clinic = await prisma.clinic.create({
+     data: {
+       name: overrides.name ?? `Test Clinic ${randomUUID().slice(0, 8)}`,
++      slug: `test-clinic-${randomUUID()}`,
+       isActive: overrides.isActive ?? true,
+     },
+   });
+-  return { id: clinic.id, name: clinic.name };
++  return { id: clinic.id, name: clinic.name, slug: clinic.slug };
+ }
+ 
+ export async function deleteClinicCascade(clinicId: string): Promise<void> {
+diff --git a/tests/helpers/rateLimitScenarios.ts b/tests/helpers/rateLimitScenarios.ts
+index dac915d..97c0878 100644
+--- a/tests/helpers/rateLimitScenarios.ts
++++ b/tests/helpers/rateLimitScenarios.ts
+@@ -26,6 +26,7 @@ export function defineCoreRateLimitSuite(
+   describe(`${label}: login`, () => {
+     let t: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       t = loadApp(
+@@ -35,7 +36,7 @@ export function defineCoreRateLimitSuite(
+           RATE_LIMIT_LOGIN_IP_MAX: "200",
+         })
+       );
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+     });
+     afterAll(async () => {
+       await t.close();
+@@ -45,7 +46,7 @@ export function defineCoreRateLimitSuite(
+     const login = (email: string, password: string, forwardedFor?: string) => {
+       const req = request(t.app).post(`${API}/auth/login`);
+       if (forwardedFor) req.set("X-Forwarded-For", forwardedFor);
+-      return req.send({ email, password });
++      return req.send({ clinicSlug, email, password });
+     };
+ 
+     it("12 employees behind the same IP can all sign in (the old limit was 10)", async () => {
+@@ -122,6 +123,7 @@ export function defineCoreRateLimitSuite(
+   describe(`${label}: IP layer`, () => {
+     let t: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       t = loadApp(
+@@ -133,7 +135,7 @@ export function defineCoreRateLimitSuite(
+           RATE_LIMIT_PUBLIC_WRITE_MAX: "3",
+         })
+       );
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+     });
+     afterAll(async () => {
+       await t.close();
+@@ -147,7 +149,7 @@ export function defineCoreRateLimitSuite(
+         const r = await request(t.app)
+           .post(`${API}/auth/login`)
+           .set("X-Forwarded-For", "203.0.113.7")
+-          .send({ email: `account-${i}-${uniq()}@example.com`, password: "guess-Password1!" });
++          .send({ clinicSlug, email: `account-${i}-${uniq()}@example.com`, password: "guess-Password1!" });
+         statuses.push(r.status);
+       }
+ 
+@@ -157,7 +159,7 @@ export function defineCoreRateLimitSuite(
+           await request(t.app)
+             .post(`${API}/auth/login`)
+             .set("X-Forwarded-For", "203.0.113.8")
+-            .send({ email: `other-${uniq()}@example.com`, password: "guess-Password1!" })
++            .send({ clinicSlug, email: `other-${uniq()}@example.com`, password: "guess-Password1!" })
+         ).status
+       ).toBe(401);
+     });
+@@ -194,6 +196,7 @@ export function defineCoreRateLimitSuite(
+   describe(`${label}: refresh has its own policy`, () => {
+     let t: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       t = loadApp(
+@@ -203,7 +206,7 @@ export function defineCoreRateLimitSuite(
+           RATE_LIMIT_REFRESH_ACCOUNT_MAX: "5",
+         })
+       );
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+     });
+     afterAll(async () => {
+       await t.close();
+@@ -211,7 +214,7 @@ export function defineCoreRateLimitSuite(
+     });
+ 
+     const login = (email: string, password: string) =>
+-      request(t.app).post(`${API}/auth/login`).send({ email, password });
++      request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password });
+     const refresh = (refreshToken: string) =>
+       request(t.app).post(`${API}/auth/refresh`).send({ refreshToken });
+ 
+@@ -262,10 +265,11 @@ export function defineCoreRateLimitSuite(
+   describe(`${label}: refresh no longer shares the old limit of 10`, () => {
+     let t: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       t = loadApp(limitsOn({ ...baseEnv }));
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+     });
+     afterAll(async () => {
+       await t.close();
+@@ -275,7 +279,7 @@ export function defineCoreRateLimitSuite(
+     it("one session can refresh far more than 10 times per window", async () => {
+       const u = await createUser(clinicId, "RECEPTIONIST");
+       let token = (
+-        await request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: DEFAULT_PASSWORD })
++        await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: DEFAULT_PASSWORD })
+       ).body.data.tokens.refreshToken;
+ 
+       for (let i = 0; i < 15; i++) {
+diff --git a/tests/integration/admin-clinics.test.ts b/tests/integration/admin-clinics.test.ts
+index ee17c49..7fc5437 100644
+--- a/tests/integration/admin-clinics.test.ts
++++ b/tests/integration/admin-clinics.test.ts
+@@ -56,8 +56,16 @@ describe("Admin clinics module", () => {
+     return { res, body };
+   }
+ 
+-  const clinicLogin = (email: string, password: string) =>
+-    request(app).post("/api/v1/auth/login").send({ email, password });
++  // Emails are unique within this file, so the user's clinic is unambiguous
++  const clinicLogin = async (email: string, password: string) => {
++    const { clinic } = await prisma.user.findFirstOrThrow({
++      where: { email },
++      select: { clinic: { select: { slug: true } } },
++    });
++    return request(app)
++      .post("/api/v1/auth/login")
++      .send({ clinicSlug: clinic.slug, email, password });
++  };
+ 
+   // -------------------------------------------------------------------------
+   describe("authentication", () => {
+diff --git a/tests/integration/auth.test.ts b/tests/integration/auth.test.ts
+index 6197fa9..d306d45 100644
+--- a/tests/integration/auth.test.ts
++++ b/tests/integration/auth.test.ts
+@@ -32,13 +32,14 @@ describe("Auth module", () => {
+     it("rejects a missing email", async () => {
+       const res = await request(app)
+         .post("/api/v1/auth/login")
+-        .send({ password: DEFAULT_PASSWORD });
++        .send({ clinicSlug: clinic.slug, password: DEFAULT_PASSWORD });
+       expect(res.status).toBe(400);
+       expect(res.body.success).toBe(false);
+     });
+ 
+     it("rejects an unknown email with 401", async () => {
+       const res = await request(app).post("/api/v1/auth/login").send({
++        clinicSlug: clinic.slug,
+         email: "nobody@example.com",
+         password: DEFAULT_PASSWORD,
+       });
+@@ -47,6 +48,7 @@ describe("Auth module", () => {
+ 
+     it("rejects a wrong password with 401", async () => {
+       const res = await request(app).post("/api/v1/auth/login").send({
++        clinicSlug: clinic.slug,
+         email: doctor.email,
+         password: "WrongPassw0rd!",
+       });
+@@ -60,6 +62,7 @@ describe("Auth module", () => {
+         isActive: false,
+       });
+       const res = await request(app).post("/api/v1/auth/login").send({
++        clinicSlug: clinic.slug,
+         email: inactive.email,
+         password: inactive.plainPassword,
+       });
+@@ -68,6 +71,7 @@ describe("Auth module", () => {
+ 
+     it("logs in successfully and returns user + tokens", async () => {
+       const res = await request(app).post("/api/v1/auth/login").send({
++        clinicSlug: clinic.slug,
+         email: doctor.email,
+         password: doctor.plainPassword,
+       });
+@@ -254,6 +258,7 @@ describe("Auth module", () => {
+       expect(changeRes.status).toBe(200);
+ 
+       const loginRes = await request(app).post("/api/v1/auth/login").send({
++        clinicSlug: clinic.slug,
+         email: changeUser.email,
+         password: "BrandNew1!",
+       });
+diff --git a/tests/integration/multi-clinic-auth.test.ts b/tests/integration/multi-clinic-auth.test.ts
+new file mode 100644
+index 0000000..075c902
+--- /dev/null
++++ b/tests/integration/multi-clinic-auth.test.ts
+@@ -0,0 +1,385 @@
++// Phase 2: multi-clinic authentication and tenant resolution
++
++import request from "supertest";
++import jwt from "jsonwebtoken";
++import { randomUUID } from "crypto";
++import app from "../helpers/app";
++import prisma from "../helpers/prisma";
++import config from "../../src/config";
++import {
++  createClinic,
++  createUser,
++  createPlatformAdmin,
++  deleteClinicCascade,
++  deletePlatformAdmin,
++  signAccessToken,
++  signAdminToken,
++  authHeader,
++  TestClinic,
++  TestUser,
++  TestPlatformAdmin,
++} from "../helpers/factories";
++
++const API = "/api/v1";
++const uniq = () => randomUUID().slice(0, 8);
++const PASSWORD_A = "Clinic-A-Passw0rd!";
++const PASSWORD_B = "Clinic-B-Passw0rd!";
++
++const login = (body: object) => request(app).post(`${API}/auth/login`).send(body);
++const claims = (token: string) => jwt.decode(token) as Record<string, unknown>;
++
++describe("Multi-clinic authentication", () => {
++  const sharedEmail = `shared-${uniq()}@example.com`;
++  const clinicIds: string[] = [];
++  let admin: TestPlatformAdmin;
++  let adminToken: string;
++  let a: TestClinic;
++  let b: TestClinic;
++  let userA: TestUser;
++  let userB: TestUser;
++  let clinicAdmin: TestUser;
++
++  const credentialsA = () => ({
++    clinicSlug: a.slug,
++    email: sharedEmail,
++    password: PASSWORD_A,
++  });
++
++  beforeAll(async () => {
++    a = await createClinic();
++    b = await createClinic();
++    clinicIds.push(a.id, b.id);
++    userA = await createUser(a.id, "RECEPTIONIST", {
++      email: sharedEmail,
++      password: PASSWORD_A,
++    });
++    userB = await createUser(b.id, "RECEPTIONIST", {
++      email: sharedEmail,
++      password: PASSWORD_B,
++    });
++    clinicAdmin = await createUser(a.id, "DOCTOR", { isClinicAdmin: true });
++    admin = await createPlatformAdmin();
++    adminToken = signAdminToken(admin.id);
++  });
++
++  afterAll(async () => {
++    for (const id of clinicIds) await deleteClinicCascade(id);
++    await deletePlatformAdmin(admin.id);
++  });
++
++  describe("login", () => {
++    it("succeeds with slug, email and password", async () => {
++      const res = await login(credentialsA());
++
++      expect(res.status).toBe(200);
++      expect(res.body.data.user).toMatchObject({ id: userA.id, clinicId: a.id });
++      expect(claims(res.body.data.tokens.accessToken).clinicId).toBe(a.id);
++    });
++
++    it("picks the account by clinic when the email exists in two", async () => {
++      const res = await login({
++        clinicSlug: b.slug,
++        email: sharedEmail,
++        password: PASSWORD_B,
++      });
++
++      expect(res.status).toBe(200);
++      expect(res.body.data.user).toMatchObject({ id: userB.id, clinicId: b.id });
++    });
++
++    it("works when both clinics' accounts have the same password", async () => {
++      const email = `same-${uniq()}@example.com`;
++      const inA = await createUser(a.id, "RECEPTIONIST", { email });
++      const inB = await createUser(b.id, "RECEPTIONIST", { email });
++
++      for (const [clinic, user] of [[a, inA], [b, inB]] as const) {
++        const res = await login({
++          clinicSlug: clinic.slug,
++          email,
++          password: user.plainPassword,
++        });
++        expect(res.status).toBe(200);
++        expect(res.body.data.user.id).toBe(user.id);
++      }
++    });
++
++    it("never checks the password of another clinic's account", async () => {
++      const res = await login({ ...credentialsA(), password: PASSWORD_B });
++      expect(res.status).toBe(401);
++    });
++
++    it("answers every failure identically", async () => {
++      const suspended = await createClinic({ isActive: false });
++      clinicIds.push(suspended.id);
++      await createUser(suspended.id, "RECEPTIONIST", {
++        email: sharedEmail,
++        password: PASSWORD_A,
++      });
++
++      const failures = [
++        { ...credentialsA(), clinicSlug: "no-such-clinic" },
++        { ...credentialsA(), clinicSlug: suspended.slug },
++        { ...credentialsA(), password: "Wrong-Passw0rd!" },
++        { ...credentialsA(), email: `nobody-${uniq()}@example.com` },
++      ];
++
++      for (const body of failures) {
++        const res = await login(body);
++        expect(res.status).toBe(401);
++        expect(res.body).toEqual({
++          success: false,
++          message: "Invalid email or password",
++        });
++      }
++    });
++
++    it.each([
++      ["uppercase email", (e: string) => e.toUpperCase()],
++      ["surrounding spaces", (e: string) => `   ${e}  `],
++    ])("accepts an email with %s", async (_label, variant) => {
++      const res = await login({ ...credentialsA(), email: variant(sharedEmail) });
++
++      expect(res.status).toBe(200);
++      expect(res.body.data.user.id).toBe(userA.id);
++    });
++
++    it("requires a clinic slug", async () => {
++      const res = await login({ email: sharedEmail, password: PASSWORD_A });
++      expect(res.status).toBe(400);
++    });
++  });
++
++  describe("clinic identity cannot be manipulated", () => {
++    it("ignores clinicId in the login body, query and headers", async () => {
++      const res = await request(app)
++        .post(`${API}/auth/login?clinicId=${b.id}&clinicSlug=${b.slug}`)
++        .set("X-Clinic-Id", b.id)
++        .set("X-Clinic-Slug", b.slug)
++        .send({ ...credentialsA(), clinicId: b.id });
++
++      expect(res.status).toBe(200);
++      expect(res.body.data.user).toMatchObject({ id: userA.id, clinicId: a.id });
++      expect(claims(res.body.data.tokens.accessToken).clinicId).toBe(a.id);
++    });
++
++    it("does not accept the slug from the query or a header", async () => {
++      const res = await request(app)
++        .post(`${API}/auth/login?clinicSlug=${a.slug}`)
++        .set("X-Clinic-Slug", a.slug)
++        .send({ email: sharedEmail, password: PASSWORD_A });
++
++      expect(res.status).toBe(400);
++    });
++
++    it("scopes authenticated requests to the user's stored clinic", async () => {
++      const res = await request(app)
++        .get(`${API}/users?clinicId=${b.id}`)
++        .set("X-Clinic-Id", b.id)
++        .set(authHeader(signAccessToken(clinicAdmin)));
++
++      expect(res.status).toBe(200);
++      const ids = res.body.data.map((u: { clinicId: string }) => u.clinicId);
++      expect(new Set(ids)).toEqual(new Set([a.id]));
++    });
++
++    it("creates users in the admin's clinic, not the one in the request", async () => {
++      const res = await request(app)
++        .post(`${API}/users/receptionist?clinicId=${b.id}`)
++        .set("X-Clinic-Id", b.id)
++        .set(authHeader(signAccessToken(clinicAdmin)))
++        .send({
++          email: `scoped-${uniq()}@example.com`,
++          password: PASSWORD_A,
++          fullName: "Scoped User",
++          clinicId: b.id,
++        });
++
++      expect(res.status).toBe(201);
++      expect(res.body.data.clinicId).toBe(a.id);
++    });
++
++    it("overrides a signed clinicId claim with the stored clinic", async () => {
++      const token = signAccessToken({ ...clinicAdmin, clinicId: b.id });
++      const res = await request(app).get(`${API}/users`).set(authHeader(token));
++
++      expect(res.status).toBe(200);
++      const ids = res.body.data.map((u: { clinicId: string }) => u.clinicId);
++      expect(new Set(ids)).toEqual(new Set([a.id]));
++    });
++
++    it("rejects a token whose claims were altered", async () => {
++      const [header, , signature] = signAccessToken(userA).split(".");
++      const forged = Buffer.from(
++        JSON.stringify({ sub: userB.id, clinicId: b.id, type: "access", tv: 0 })
++      ).toString("base64url");
++
++      const res = await request(app)
++        .get(`${API}/auth/me`)
++        .set(authHeader(`${header}.${forged}.${signature}`));
++
++      expect(res.status).toBe(401);
++    });
++  });
++
++  describe("refresh tokens", () => {
++    it("rotates, keeps the clinic, and rejects the old token", async () => {
++      const first = (await login(credentialsA())).body.data.tokens;
++      const refresh = (refreshToken: string) =>
++        request(app)
++          .post(`${API}/auth/refresh?clinicId=${b.id}`)
++          .set("X-Clinic-Id", b.id)
++          .send({ refreshToken, clinicId: b.id });
++
++      const second = await refresh(first.refreshToken);
++      expect(second.status).toBe(200);
++      expect(second.body.data.refreshToken).not.toBe(first.refreshToken);
++      expect(claims(second.body.data.accessToken).clinicId).toBe(a.id);
++      expect(claims(second.body.data.refreshToken).clinicId).toBe(a.id);
++
++      expect((await refresh(first.refreshToken)).status).toBe(401);
++      expect((await refresh(second.body.data.refreshToken)).status).toBe(200);
++    });
++
++    it("is not interchangeable with an access token", async () => {
++      const { accessToken, refreshToken } = (await login(credentialsA())).body
++        .data.tokens;
++
++      const asRefresh = await request(app)
++        .post(`${API}/auth/refresh`)
++        .send({ refreshToken: accessToken });
++      const asAccess = await request(app)
++        .get(`${API}/auth/me`)
++        .set(authHeader(refreshToken));
++
++      expect(asRefresh.status).toBe(401);
++      expect(asAccess.status).toBe(401);
++      expect(config.jwt.secret).not.toBe(config.jwt.refreshSecret);
++    });
++  });
++
++  describe("normalized emails when creating users", () => {
++    const createReceptionist = (email: string, by: TestUser) =>
++      request(app)
++        .post(`${API}/users/receptionist`)
++        .set(authHeader(signAccessToken(by)))
++        .send({ email, password: PASSWORD_A, fullName: "New Staff" });
++
++    it("stores them normalized and refuses duplicates in the clinic", async () => {
++      const email = `staff-${uniq()}@example.com`;
++
++      const first = await createReceptionist(`  ${email.toUpperCase()} `, clinicAdmin);
++      expect(first.status).toBe(201);
++      expect(first.body.data.email).toBe(email);
++
++      expect((await createReceptionist(email, clinicAdmin)).status).toBe(409);
++      expect(
++        (await createReceptionist(` ${email.toUpperCase()}`, clinicAdmin)).status
++      ).toBe(409);
++    });
++
++    it("allows the same email in another clinic", async () => {
++      const email = `both-${uniq()}@example.com`;
++      const adminB = await createUser(b.id, "DOCTOR", { isClinicAdmin: true });
++
++      expect((await createReceptionist(email, clinicAdmin)).status).toBe(201);
++      expect((await createReceptionist(email.toUpperCase(), adminB)).status).toBe(201);
++    });
++
++    it("is enforced by the database too", async () => {
++      await expect(
++        createUser(a.id, "RECEPTIONIST", {
++          email: ` ${sharedEmail.toUpperCase()} `,
++        })
++      ).rejects.toMatchObject({ code: "P2002" });
++    });
++  });
++
++  describe("clinic slugs", () => {
++    const createViaApi = async (name: string) => {
++      const res = await request(app)
++        .post(`${API}/admin/clinics`)
++        .set(authHeader(adminToken))
++        .send({
++          clinic: { name, slug: "chosen-by-client" },
++          doctor: {
++            fullName: "Dr. Slug",
++            email: ` Slug-${uniq()}@Example.com `,
++            specialty: "GP",
++          },
++        });
++      expect(res.status).toBe(201);
++      clinicIds.push(res.body.data.clinic.id);
++      return res.body.data;
++    };
++
++    it("derives a unique slug from the name, and it works for login", async () => {
++      const u = uniq();
++      const first = await createViaApi(`Al Nour ${u}`);
++      const second = await createViaApi(`Al-Nour ${u}`);
++
++      expect(first.clinic.slug).toBe(`al-nour-${u}`);
++      expect(second.clinic.slug).toBe(`al-nour-${u}-2`);
++
++      const res = await login({
++        clinicSlug: first.clinic.slug,
++        email: first.credentials.email,
++        password: first.credentials.temporaryPassword,
++      });
++      expect(res.status).toBe(200);
++    });
++
++    it("falls back to a generated slug for a name without latin letters", async () => {
++      const { clinic } = await createViaApi("عيادة النور");
++      expect(clinic.slug).toMatch(/^clinic-[0-9a-f]{8}$/);
++    });
++  });
++
++  describe("business rules are unchanged", () => {
++    const doctorBody = () => ({
++      fullName: "Dr. New",
++      email: `new-${uniq()}@example.com`,
++      specialty: "GP",
++    });
++
++    it("lets the platform admin add doctors", async () => {
++      const res = await request(app)
++        .post(`${API}/admin/clinics/${a.id}/doctors`)
++        .set(authHeader(adminToken))
++        .send(doctorBody());
++
++      expect(res.status).toBe(201);
++    });
++
++    it("does not let a clinic admin create doctors", async () => {
++      const auth = authHeader(signAccessToken(clinicAdmin));
++
++      const viaClinic = await request(app)
++        .post(`${API}/doctors`)
++        .set(auth)
++        .send({ ...doctorBody(), password: PASSWORD_A });
++      const viaAdmin = await request(app)
++        .post(`${API}/admin/clinics/${a.id}/doctors`)
++        .set(auth)
++        .send(doctorBody());
++
++      expect(viaClinic.status).toBe(404);
++      expect(viaAdmin.status).toBe(401);
++    });
++
++    it("does not let a clinic admin change another user's password", async () => {
++      const before = await prisma.user.findUniqueOrThrow({
++        where: { id: userA.id },
++      });
++
++      const res = await request(app)
++        .post(`${API}/admin/clinics/${a.id}/users/${userA.id}/reset-password`)
++        .set(authHeader(signAccessToken(clinicAdmin)));
++
++      expect(res.status).toBe(401);
++      const after = await prisma.user.findUniqueOrThrow({
++        where: { id: userA.id },
++      });
++      expect(after.passwordHash).toBe(before.passwordHash);
++    });
++  });
++});
+diff --git a/tests/integration/rate-limiting.redis.test.ts b/tests/integration/rate-limiting.redis.test.ts
+index 1ea3723..604ecda 100644
+--- a/tests/integration/rate-limiting.redis.test.ts
++++ b/tests/integration/rate-limiting.redis.test.ts
+@@ -61,6 +61,7 @@ describeWithRedis("rate limiting with Redis", () => {
+     let a: TestApp;
+     let b: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       const env = limitsOn({
+@@ -71,7 +72,7 @@ describeWithRedis("rate limiting with Redis", () => {
+       });
+       a = loadApp(env);
+       b = loadApp(env);
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+       await createClinicSettings(clinicId);
+     });
+     afterAll(async () => {
+@@ -83,7 +84,7 @@ describeWithRedis("rate limiting with Redis", () => {
+     it("failed logins are counted across instances", async () => {
+       const u = await createUser(clinicId, "RECEPTIONIST");
+       const attempt = (t: TestApp) =>
+-        request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: "guess-Password1!" });
++        request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: "guess-Password1!" });
+ 
+       expect((await attempt(a)).status).toBe(401);
+       expect((await attempt(b)).status).toBe(401);
+@@ -113,10 +114,11 @@ describeWithRedis("rate limiting with Redis", () => {
+   describe("what is stored in Redis", () => {
+     let t: TestApp;
+     let clinicId: string;
++    let clinicSlug: string;
+ 
+     beforeAll(async () => {
+       t = loadApp(limitsOn({ ...redisEnv, RATE_LIMIT_LOGIN_ACCOUNT_MAX: "5" }));
+-      clinicId = (await createClinic()).id;
++      ({ id: clinicId, slug: clinicSlug } = await createClinic());
+     });
+     afterAll(async () => {
+       await t.close();
+@@ -126,7 +128,7 @@ describeWithRedis("rate limiting with Redis", () => {
+     it("keys contain no email address and expire with the window", async () => {
+       const email = `Secret.Person.${uniq()}@Example.com`;
+ 
+-      await request(t.app).post(`${API}/auth/login`).send({ email, password: "guess-Password1!" });
++      await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password: "guess-Password1!" });
+ 
+       const keys = await inspector.keys(`${prefix}rl:login-account:*`);
+       const mine = keys.filter((k) => !k.toLowerCase().includes("secret"));
+@@ -150,6 +152,7 @@ describeWithRedisServer("when Redis fails", () => {
+   const failPrefix = `rlfail-${uniq()}:`;
+   let server: ChildProcess | null = null;
+   let clinicId: string;
++  let clinicSlug: string;
+ 
+   const startRedis = async () => {
+     server = spawn("redis-server", ["--port", String(PORT), "--save", "", "--appendonly", "no"], {
+@@ -183,7 +186,7 @@ describeWithRedisServer("when Redis fails", () => {
+   };
+ 
+   beforeAll(async () => {
+-    clinicId = (await createClinic()).id;
++    ({ id: clinicId, slug: clinicSlug } = await createClinic());
+   });
+   afterAll(async () => {
+     await stopRedis();
+@@ -213,7 +216,7 @@ describeWithRedisServer("when Redis fails", () => {
+       const colleague = await createUser(clinicId, "RECEPTIONIST");
+       const victim = await createUser(clinicId, "RECEPTIONIST");
+       const login = (email: string, password: string) =>
+-        request(t.app).post(`${API}/auth/login`).send({ email, password });
++        request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password });
+ 
+       // 1. healthy: counters are in Redis
+       expect((await login(victim.email, "guess-Password1!")).status).toBe(401);
+@@ -262,7 +265,7 @@ describeWithRedisServer("when Redis fails", () => {
+       const statuses = [];
+       for (let i = 0; i < 6; i++) {
+         statuses.push(
+-          (await request(t.app).post(`${API}/auth/login`).send({ email, password: "guess-Password1!" })).status
++          (await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email, password: "guess-Password1!" })).status
+         );
+       }
+ 
+@@ -283,7 +286,7 @@ describeWithRedisServer("when Redis fails", () => {
+     try {
+       const u = await createUser(clinicId, "RECEPTIONIST");
+       expect(
+-        (await request(t.app).post(`${API}/auth/login`).send({ email: u.email, password: DEFAULT_PASSWORD })).status
++        (await request(t.app).post(`${API}/auth/login`).send({ clinicSlug, email: u.email, password: DEFAULT_PASSWORD })).status
+       ).toBe(200);
+       expect((await request(t.app).get(`${API}/health`)).status).toBe(200);
+       await sleep(300);
+diff --git a/tests/unit/auth/auth.validation.spec.ts b/tests/unit/auth/auth.validation.spec.ts
+index cf9e589..796cf92 100644
+--- a/tests/unit/auth/auth.validation.spec.ts
++++ b/tests/unit/auth/auth.validation.spec.ts
+@@ -6,8 +6,9 @@ import {
+ } from "../../../src/modules/auth/auth.validation";
+ 
+ describe("loginSchema", () => {
+-  it("accepts a valid email/password", () => {
++  it("accepts a valid slug/email/password", () => {
+     const result = loginSchema.safeParse({
++      clinicSlug: "al-nour",
+       email: "doctor@example.com",
+       password: "password123",
+     });
+@@ -16,6 +17,7 @@ describe("loginSchema", () => {
+ 
+   it("rejects an invalid email", () => {
+     const result = loginSchema.safeParse({
++      clinicSlug: "al-nour",
+       email: "not-an-email",
+       password: "password123",
+     });
+@@ -24,6 +26,7 @@ describe("loginSchema", () => {
+ 
+   it("rejects a password shorter than 8 characters", () => {
+     const result = loginSchema.safeParse({
++      clinicSlug: "al-nour",
+       email: "doctor@example.com",
+       password: "short",
+     });
+@@ -31,9 +34,34 @@ describe("loginSchema", () => {
+   });
+ 
+   it("rejects a missing email", () => {
+-    const result = loginSchema.safeParse({ password: "password123" });
++    const result = loginSchema.safeParse({
++      clinicSlug: "al-nour",
++      password: "password123",
++    });
+     expect(result.success).toBe(false);
+   });
++
++  it("requires clinicSlug", () => {
++    const result = loginSchema.safeParse({
++      email: "doctor@example.com",
++      password: "password123",
++    });
++    expect(result.success).toBe(false);
++  });
++
++  it("normalizes slug and email, and drops clinicId", () => {
++    const result = loginSchema.parse({
++      clinicSlug: " Al-Nour ",
++      email: "  Doctor@Example.COM ",
++      password: "password123",
++      clinicId: "11111111-1111-1111-1111-111111111111",
++    });
++    expect(result).toEqual({
++      clinicSlug: "al-nour",
++      email: "doctor@example.com",
++      password: "password123",
++    });
++  });
+ });
+ 
+ describe("refreshTokenSchema", () => {

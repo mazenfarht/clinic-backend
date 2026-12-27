@@ -20,15 +20,25 @@ export const passwordComplexitySchema = z
   );
 
 export const loginSchema = z.object({
-  email: z.string().min(1, "Email is required").email("Invalid email"),
+  // Identifies the clinic; resolved before the credentials are checked
+  clinicSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Clinic slug is required")
+    .max(100, "Clinic slug is too long"),
+
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Email is required")
+    .email("Invalid email"),
 
   password: z
     .string()
     .min(1, "Password is required")
     .min(8, "Password must be at least 8 characters"),
-
-  // Only needed when the same email exists in more than one clinic
-  clinicId: z.string().uuid("Invalid clinic ID format").optional(),
 });
 
 export const refreshTokenSchema = z.object({

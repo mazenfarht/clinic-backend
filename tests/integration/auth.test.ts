@@ -32,13 +32,14 @@ describe("Auth module", () => {
     it("rejects a missing email", async () => {
       const res = await request(app)
         .post("/api/v1/auth/login")
-        .send({ password: DEFAULT_PASSWORD });
+        .send({ clinicSlug: clinic.slug, password: DEFAULT_PASSWORD });
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
     });
 
     it("rejects an unknown email with 401", async () => {
       const res = await request(app).post("/api/v1/auth/login").send({
+        clinicSlug: clinic.slug,
         email: "nobody@example.com",
         password: DEFAULT_PASSWORD,
       });
@@ -47,6 +48,7 @@ describe("Auth module", () => {
 
     it("rejects a wrong password with 401", async () => {
       const res = await request(app).post("/api/v1/auth/login").send({
+        clinicSlug: clinic.slug,
         email: doctor.email,
         password: "WrongPassw0rd!",
       });
@@ -60,6 +62,7 @@ describe("Auth module", () => {
         isActive: false,
       });
       const res = await request(app).post("/api/v1/auth/login").send({
+        clinicSlug: clinic.slug,
         email: inactive.email,
         password: inactive.plainPassword,
       });
@@ -68,6 +71,7 @@ describe("Auth module", () => {
 
     it("logs in successfully and returns user + tokens", async () => {
       const res = await request(app).post("/api/v1/auth/login").send({
+        clinicSlug: clinic.slug,
         email: doctor.email,
         password: doctor.plainPassword,
       });
@@ -254,6 +258,7 @@ describe("Auth module", () => {
       expect(changeRes.status).toBe(200);
 
       const loginRes = await request(app).post("/api/v1/auth/login").send({
+        clinicSlug: clinic.slug,
         email: changeUser.email,
         password: "BrandNew1!",
       });

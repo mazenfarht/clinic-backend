@@ -62,7 +62,9 @@ async function seedSuperAdmin(): Promise<void> {
 async function main() {
   await seedSuperAdmin();
 
-  const email = process.env.SEED_DOCTOR_EMAIL ?? "doctor@clinic.com";
+  const email = (process.env.SEED_DOCTOR_EMAIL ?? "doctor@clinic.com")
+    .trim()
+    .toLowerCase();
   const password = process.env.SEED_DOCTOR_PASSWORD ?? "ChangeMe123!";
 
   let clinic = await prisma.clinic.findFirst({
@@ -73,6 +75,7 @@ async function main() {
     clinic = await prisma.clinic.create({
       data: {
         name: "Demo Clinic",
+        slug: "demo-clinic",
         settings: {
           create: {
             workingHours: {
@@ -126,6 +129,7 @@ async function main() {
 
   console.log("Seed complete");
   console.log(`  clinicId : ${clinic.id}`);
+  console.log(`  slug     : ${clinic.slug}`);
   console.log(`  doctors  : ${doctors.map((d) => d.email).join(", ")}`);
 }
 

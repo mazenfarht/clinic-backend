@@ -10,6 +10,7 @@ export const DEFAULT_PASSWORD = "Str0ng!Passw0rd";
 export interface TestClinic {
   id: string;
   name: string;
+  slug: string;
 }
 
 export interface TestUser {
@@ -29,10 +30,11 @@ export async function createClinic(
   const clinic = await prisma.clinic.create({
     data: {
       name: overrides.name ?? `Test Clinic ${randomUUID().slice(0, 8)}`,
+      slug: `test-clinic-${randomUUID()}`,
       isActive: overrides.isActive ?? true,
     },
   });
-  return { id: clinic.id, name: clinic.name };
+  return { id: clinic.id, name: clinic.name, slug: clinic.slug };
 }
 
 export async function deleteClinicCascade(clinicId: string): Promise<void> {
