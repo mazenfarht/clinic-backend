@@ -1,4 +1,23 @@
 // Rate-limit and Redis settings read from the environment.
+//
+// Root cause of the flaky "Expected 1500, Received 100" failure: src/config/index.ts
+// imports src/config/database.ts at the top, which constructs a PrismaClient. The
+// generated Prisma client's constructor unconditionally calls Prisma's own bundled
+// copy of dotenv to auto-load the project's .env file (conflictCheck: "none"), and
+// dotenv only fills in keys that are not already own-properties of process.env. So
+// when a test below deletes RATE_LIMIT_MAX from process.env to exercise the default,
+// re-requiring src/config silently re-populates RATE_LIMIT_MAX from the developer's
+// real .env file *before* buildConfig() ever reads it - leaking a local, unrelated
+// .env value into what is supposed to be a pure "no env var set" case.
+//
+// This has nothing to do with the rate-limit config logic itself (RATE_LIMIT_IP_MAX
+// still correctly overrides the legacy RATE_LIMIT_MAX, and the IP-layer default is
+// correctly 1500), so we isolate this test from the database module entirely: it
+// only needs src/config, never a real database connection.
+jest.mock("../../../src/config/database", () => ({
+  __esModule: true,
+  default: {},
+}));
 
 type Config = typeof import("../../../src/config").default;
 
