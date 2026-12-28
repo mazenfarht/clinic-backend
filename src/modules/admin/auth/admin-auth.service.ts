@@ -4,6 +4,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import prisma from "../../../config/database";
 import config from "../../../config";
+import { runAsPlatform } from "../../../config/tenant-context";
 import {
   UnauthorizedError,
   NotFoundError,
@@ -54,7 +55,14 @@ export function signAdminToken(adminId: string, tokenVersion: number): AdminSess
 // Login
 // ---------------------------------------------------------------------------
 
-export async function login(input: AdminLoginInput): Promise<AdminLoginResult> {
+export function login(input: AdminLoginInput): Promise<AdminLoginResult> {
+  // platform_admins is not readable by the clinic database role.
+  return runAsPlatform("admin.login", () => verifyAndSignIn(input));
+}
+
+async function verifyAndSignIn(
+  input: AdminLoginInput
+): Promise<AdminLoginResult> {
   const admin = await prisma.platformAdmin.findUnique({
     where: { email: input.email },
     select: { ...adminProfileSelect, passwordHash: true, tokenVersion: true },

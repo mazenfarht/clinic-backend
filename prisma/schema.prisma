@@ -119,6 +119,9 @@ model User {
   @@unique([clinicId, email])
   @@index([clinicId])
   @@map("users")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([id, clinicId])
 }
 
 // Platform operator ("super admin") who creates and manages clinics.
@@ -177,13 +180,17 @@ model Doctor {
   updatedAt           DateTime @updatedAt
 
   clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId, clinicId], references: [id, clinicId], onDelete: Cascade)
   appointments Appointment[]
   queueEntries QueueEntry[]
   visits       Visit[]
 
   @@index([clinicId, isBookable])
   @@map("doctors")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([id, clinicId])
+  @@unique([userId, clinicId])
 }
 
 model Patient {
@@ -203,8 +210,8 @@ model Patient {
   updatedAt   DateTime  @updatedAt
 
   clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  createdBy    User?         @relation("PatientCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy    User?         @relation("PatientUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdBy    User?         @relation("PatientCreatedBy", fields: [createdById, clinicId], references: [id, clinicId], onDelete: SetNull)
+  updatedBy    User?         @relation("PatientUpdatedBy", fields: [updatedById, clinicId], references: [id, clinicId], onDelete: SetNull)
   appointments Appointment[]
   visits       Visit[]
 
@@ -213,6 +220,9 @@ model Patient {
   @@index([clinicId, deletedAt])
   @@index([clinicId, fullName])
   @@map("patients")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([id, clinicId])
 }
 
 model Appointment {
@@ -232,11 +242,11 @@ model Appointment {
   updatedAt       DateTime          @updatedAt
 
   clinic    Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor    Doctor? @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  createdBy User?   @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy User?   @relation("AppointmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  visit     Visit?  @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  patient   Patient @relation(fields: [patientId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  doctor    Doctor? @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  createdBy User?   @relation("AppointmentCreatedBy", fields: [createdById, clinicId], references: [id, clinicId], onDelete: SetNull)
+  updatedBy User?   @relation("AppointmentUpdatedBy", fields: [updatedById, clinicId], references: [id, clinicId], onDelete: SetNull)
+  visit     Visit?  @relation(fields: [visitId, clinicId], references: [id, clinicId], onDelete: SetNull)
 
 // NOTE: The uniqueness constraint for active appointments (SCHEDULED, CONFIRMED)
 // is enforced per DOCTOR by a partial unique index managed manually in migrations:
@@ -248,6 +258,9 @@ model Appointment {
   @@index([patientId, appointmentDate])
   @@index([clinicId, status])
   @@map("appointments")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([visitId, clinicId])
 }
 
 model Visit {
@@ -271,10 +284,10 @@ model Visit {
   updatedAt      DateTime  @updatedAt
 
   clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor      Doctor?      @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  createdBy   User?        @relation("VisitCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy   User?        @relation("VisitUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  patient     Patient      @relation(fields: [patientId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  doctor      Doctor?      @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  createdBy   User?        @relation("VisitCreatedBy", fields: [createdById, clinicId], references: [id, clinicId], onDelete: SetNull)
+  updatedBy   User?        @relation("VisitUpdatedBy", fields: [updatedById, clinicId], references: [id, clinicId], onDelete: SetNull)
   appointment Appointment?
   queueEntry  QueueEntry?
 
@@ -284,6 +297,9 @@ model Visit {
   @@index([clinicId, visitDate])
   @@index([patientId])
   @@map("visits")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([id, clinicId])
 }
 
 model QueueEntry {
@@ -310,10 +326,10 @@ model QueueEntry {
   updatedAt   DateTime    @updatedAt
 
   clinic    Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  visit     Visit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
-  doctor    Doctor? @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  createdBy User?  @relation("QueueEntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy User?  @relation("QueueEntryUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  visit     Visit? @relation(fields: [visitId, clinicId], references: [id, clinicId], onDelete: SetNull)
+  doctor    Doctor? @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  createdBy User?  @relation("QueueEntryCreatedBy", fields: [createdById, clinicId], references: [id, clinicId], onDelete: SetNull)
+  updatedBy User?  @relation("QueueEntryUpdatedBy", fields: [updatedById, clinicId], references: [id, clinicId], onDelete: SetNull)
 
   // Queue numbers are unique PER DOCTOR per day
   @@unique([doctorId, queueDate, queueNumber])
@@ -321,4 +337,7 @@ model QueueEntry {
   @@index([clinicId, queueDate, status])
   @@index([clinicId, queueDate])
   @@map("queue_entries")
+
+  // Database-level tenant isolation (see docs/DATABASE-ISOLATION.md)
+  @@unique([visitId, clinicId])
 }

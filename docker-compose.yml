@@ -9,6 +9,9 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Creates the restricted logins. Only runs when the volume is empty; for an
+      # existing volume use prisma/rls/create-login-roles.sql.
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/10-rls-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U clinic"]
       interval: 5s
@@ -34,7 +37,9 @@ services:
         condition: service_healthy
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://clinic:clinic@db:5432/clinic?schema=public
+      DATABASE_URL: postgresql://clinic_app:clinic_app@db:5432/clinic?schema=public
+      PLATFORM_DATABASE_URL: postgresql://clinic_platform_app:clinic_platform@db:5432/clinic?schema=public
+      MIGRATION_DATABASE_URL: postgresql://clinic:clinic@db:5432/clinic?schema=public
       REDIS_URL: redis://redis:6379
     ports:
       - "5000:5000"

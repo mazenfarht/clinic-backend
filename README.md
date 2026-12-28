@@ -86,8 +86,9 @@ npm ci
 cp .env.example .env
 #    Windows PowerShell: Copy-Item .env.example .env
 
-# 3. Create the database schema
-npm run prisma:deploy
+# 3. Create the restricted database logins and the schema. Read
+#    docs/DATABASE-ISOLATION.md first; migrations use the owner login.
+DATABASE_URL="<owner url>" npm run prisma:deploy
 
 # 4. (Optional) load a demo clinic, two demo doctors and a platform admin
 npm run seed
@@ -113,17 +114,15 @@ cp .env.example .env     # the JWT secrets must be set; DATABASE_URL is
 docker compose up --build
 ```
 
-To load demo data into the compose database, run the seed from your machine
-(the production image does not ship dev tools such as `tsx`):
+The restricted database logins are created only when the database volume is
+empty. For an existing volume, run `prisma/rls/create-login-roles.sql` first
+(see [docs/DATABASE-ISOLATION.md](docs/DATABASE-ISOLATION.md)).
+
+To load demo data, run the seed from your machine (the production image does
+not ship dev tools such as `tsx`). It uses `PLATFORM_DATABASE_URL`, which the
+`.env.example` value already points at the compose database:
 
 ```bash
-# bash
-DATABASE_URL="postgresql://clinic:clinic@localhost:5432/clinic?schema=public" npm run seed
-```
-
-```powershell
-# PowerShell
-$env:DATABASE_URL="postgresql://clinic:clinic@localhost:5432/clinic?schema=public"
 npm run seed
 ```
 
@@ -147,7 +146,9 @@ refuses to start if a required one is missing.
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | | PostgreSQL connection string |
+| `DATABASE_URL` | yes | | Restricted clinic login, subject to Row Level Security ([details](docs/DATABASE-ISOLATION.md)) |
+| `PLATFORM_DATABASE_URL` | yes | | Restricted platform login |
+| `MIGRATION_DATABASE_URL` | Docker only | | Owner login used for migrations |
 | `JWT_SECRET` | yes | | Signs clinic access tokens |
 | `JWT_REFRESH_SECRET` | yes | | Signs clinic refresh tokens |
 | `ADMIN_JWT_SECRET` | yes | | Signs platform admin tokens. Must differ from the two above |
@@ -446,9 +447,10 @@ npx tsc --noEmit -p tests/tsconfig.json
 ```
 
 Integration tests create and delete their own data, but they **write to the
-database they connect to**, so use a dedicated empty one. The connection string
-and test secrets are set in `tests/env.setup.ts`; edit `DATABASE_URL` there to
-match your machine. Prepare the test database with the same migrations:
+database they connect to**, so use a dedicated empty one. They need the test
+logins and three connection strings, described in
+[docs/DATABASE-ISOLATION.md](docs/DATABASE-ISOLATION.md#tests). Prepare the
+database with the owner login:
 
 ```bash
 # bash
@@ -475,6 +477,8 @@ Checklist:
 1. Set strong, distinct `JWT_SECRET`, `JWT_REFRESH_SECRET` and `ADMIN_JWT_SECRET`.
 2. Set `NODE_ENV=production`.
 3. Set `CORS_ORIGIN` to your real frontend origin(s).
+   Also set up the database logins (`DATABASE_URL`, `PLATFORM_DATABASE_URL`,
+   `MIGRATION_DATABASE_URL`) as in [docs/DATABASE-ISOLATION.md](docs/DATABASE-ISOLATION.md).
 4. Point `DATABASE_URL` at a managed PostgreSQL with backups.
 5. Create the first platform admin once, with `SUPER_ADMIN_EMAIL` and
    `SUPER_ADMIN_PASSWORD` set and the seed run from a trusted machine. Do not

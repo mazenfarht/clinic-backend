@@ -2,6 +2,8 @@ import request from "supertest";
 import { randomUUID } from "crypto";
 import app from "../helpers/app";
 import prisma from "../helpers/prisma";
+// The app's own client, for simulating failures inside it.
+import appPrisma from "../../src/config/database";
 import {
   createClinic,
   createUser,
@@ -196,10 +198,10 @@ describe("Admin clinics module", () => {
 
     it("is all-or-nothing: a failure part-way leaves nothing behind", async () => {
       const name = `Atomic ${unique()}`;
-      const real = prisma.$transaction.bind(prisma);
+      const real = appPrisma.$transaction.bind(appPrisma);
 
       jest
-        .spyOn(prisma, "$transaction")
+        .spyOn(appPrisma, "$transaction")
         .mockImplementationOnce(((fn: (tx: unknown) => unknown) =>
           real(async (tx: any) =>
             fn(

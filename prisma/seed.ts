@@ -11,7 +11,10 @@ import "dotenv/config";
 import bcrypt from "bcrypt";
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
+// The seed creates a clinic and platform data, so it uses the platform role.
+const prisma = new PrismaClient({
+  datasourceUrl: process.env.PLATFORM_DATABASE_URL,
+});
 
 const day = (isOpen: boolean) => ({ open: "10:00", close: "18:00", isOpen });
 

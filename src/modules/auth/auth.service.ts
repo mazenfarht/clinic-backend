@@ -7,6 +7,12 @@ import type { Prisma, Role } from "@prisma/client";
 import prisma from "../../config/database";
 import config from "../../config";
 import {
+  runAsPlatform,
+  runWithClinic,
+  runWithLoginSlug,
+  runWithUserIdentity,
+} from "../../config/tenant-context";
+import {
   UnauthorizedError,
   NotFoundError,
   ForbiddenError,
@@ -125,11 +131,12 @@ export async function revokeAllSessions(userId: string): Promise<void> {
 
 // Housekeeping: drop refresh tokens that expired more than a day ago.
 function purgeExpiredRefreshTokens(): void {
-  void prisma.refreshToken
-    .deleteMany({
+  // Spans every clinic, so it needs the platform path.
+  void runAsPlatform("housekeeping.purgeExpiredRefreshTokens", () =>
+    prisma.refreshToken.deleteMany({
       where: { expiresAt: { lt: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
     })
-    .catch(() => undefined);
+  ).then(undefined, () => undefined);
 }
 
 // Always throws. A token that was already revoked/rotated was presented.
@@ -176,11 +183,25 @@ export async function login(
   input: LoginInput,
   meta: SessionMeta = {}
 ): Promise<LoginResult> {
-  const clinic = await prisma.clinic.findUnique({
-    where: { slug: input.clinicSlug },
-    select: { id: true, isActive: true },
-  });
+  const clinic = await runWithLoginSlug(input.clinicSlug, async () =>
+    prisma.clinic.findUnique({
+      where: { slug: input.clinicSlug },
+      select: { id: true, isActive: true },
+    })
+  );
 
+  // An unknown slug still needs a scope for the rest of the flow; no clinic has
+  // the nil id, so nothing is visible and the answer stays the same.
+  const clinicId = clinic?.id ?? "00000000-0000-0000-0000-000000000000";
+
+  return runWithClinic(clinicId, () => loginWithinClinic(input, meta, clinic));
+}
+
+async function loginWithinClinic(
+  input: LoginInput,
+  meta: SessionMeta,
+  clinic: { id: string; isActive: boolean } | null
+): Promise<LoginResult> {
   const user = clinic?.isActive
     ? await prisma.user.findUnique({
         where: {
@@ -250,6 +271,25 @@ export async function refreshTokens(
     throw new UnauthorizedError("Invalid token type");
   }
 
+  // The clinic comes from the database, for the user the signed token names.
+  const identity = await runWithUserIdentity(payload.sub, async () =>
+    prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { clinicId: true },
+    })
+  );
+
+  if (!identity) {
+    throw new UnauthorizedError("Invalid or expired refresh token");
+  }
+
+  return runWithClinic(identity.clinicId, () => rotateTokens(payload, meta));
+}
+
+async function rotateTokens(
+  payload: JwtRefreshPayload,
+  meta: SessionMeta
+): Promise<AuthTokens> {
   const row = await prisma.refreshToken.findUnique({
     where: { id: payload.jti },
   });

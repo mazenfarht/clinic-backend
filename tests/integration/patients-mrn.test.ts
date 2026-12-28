@@ -2,6 +2,8 @@ import request from "supertest";
 import { randomUUID } from "crypto";
 import app from "../helpers/app";
 import prisma from "../helpers/prisma";
+// The app's own client, for simulating failures inside it.
+import appPrisma from "../../src/config/database";
 import {
   createClinic,
   createUser,
@@ -152,10 +154,10 @@ describe("Automatic medical record numbers (MRN)", () => {
 
   it("rolls the counter back if the patient cannot be saved", async () => {
     const { token, clinic } = await setup();
-    const real = prisma.$transaction.bind(prisma);
+    const real = appPrisma.$transaction.bind(appPrisma);
 
     jest
-      .spyOn(prisma, "$transaction")
+      .spyOn(appPrisma, "$transaction")
       .mockImplementationOnce(((fn: (tx: unknown) => unknown) =>
         real(async (tx: any) =>
           fn(

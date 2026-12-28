@@ -1,5 +1,7 @@
+import "dotenv/config";
 import bcrypt from "bcrypt";
 import prisma from "./src/config/database";
+import { runAsPlatform } from "./src/config/tenant-context";
 
 async function main() {
   const email = "Receptionist@clinic.com";
@@ -35,7 +37,8 @@ async function main() {
   console.log("Active:", user.isActive);
 }
 
-main()
+// Operator script: finds an account in any clinic.
+runAsPlatform("script.resetReceptionistPassword", main)
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

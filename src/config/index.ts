@@ -1,6 +1,6 @@
 // src/config/index.ts
 
-import prisma from "./database";
+import prisma, { assertDatabaseRoles } from "./database";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -102,6 +102,7 @@ function buildConfig() {
 
     database: Object.freeze({
       url: requireEnv("DATABASE_URL"),
+      platformUrl: requireEnv("PLATFORM_DATABASE_URL"),
     }),
 
     jwt: Object.freeze({
@@ -221,6 +222,7 @@ export default config;
 // ---------------------------------------------------------------------------
 export async function connectDatabase(): Promise<void> {
   await prisma.$connect();
+  await assertDatabaseRoles();
   console.info("[Database] Connection established successfully.");
 }
 

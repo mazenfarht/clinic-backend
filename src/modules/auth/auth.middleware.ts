@@ -5,6 +5,10 @@ import jwt from "jsonwebtoken";
 import config from "../../config";
 import prisma from "../../config/database";
 import {
+  runWithClinic,
+  runWithUserIdentity,
+} from "../../config/tenant-context";
+import {
   AppError,
   ForbiddenError,
   UnauthorizedError,
@@ -53,17 +57,34 @@ export async function authMiddleware(
       throw new UnauthorizedError("Invalid token type");
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        clinicId: true,
-        role: true,
-        isActive: true,
-        isClinicAdmin: true,
-        tokenVersion: true,
-        clinic: { select: { isActive: true } },
-      },
-    });
+    if (typeof payload.sub !== "string" || !payload.sub) {
+      throw new UnauthorizedError("Invalid access token");
+    }
+
+    // The clinic is read from the database for the signature-verified user id.
+    // Neither the request nor the token's clinic claim decides it.
+    const identity = await runWithUserIdentity(payload.sub, async () =>
+      prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { clinicId: true },
+      })
+    );
+
+    const user =
+      identity &&
+      (await runWithClinic(identity.clinicId, async () =>
+        prisma.user.findUnique({
+          where: { id: payload.sub },
+          select: {
+            clinicId: true,
+            role: true,
+            isActive: true,
+            isClinicAdmin: true,
+            tokenVersion: true,
+            clinic: { select: { isActive: true } },
+          },
+        })
+      ));
 
     if (!user || !user.clinic.isActive) {
       throw new UnauthorizedError("Invalid access token");
@@ -85,7 +106,8 @@ export async function authMiddleware(
     };
 
     // Per-user and per-clinic rate limit (replaces counting by IP address).
-    authenticatedRateLimit(req, res, next);
+    // Everything after this point runs inside the user's clinic.
+    runWithClinic(user.clinicId, () => authenticatedRateLimit(req, res, next));
   } catch (err) {
     if (err instanceof AppError) {
       next(err);

@@ -1,5 +1,7 @@
-import prisma from "../src/config/database";
+import appPrisma from "../src/config/database";
+import ownerPrisma from "./helpers/prisma";
 
 afterAll(async () => {
-  await prisma.$disconnect();
+  await appPrisma.$disconnect();
+  await ownerPrisma.$disconnect();
 });

@@ -20,4 +20,4 @@
     COPY --from=build /app/dist ./dist
     EXPOSE 5000
     # Apply pending migrations, then start
-    CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+    CMD ["sh", "-c", "DATABASE_URL=\"${MIGRATION_DATABASE_URL:?is required to run migrations}\" npx prisma migrate deploy && exec env -u MIGRATION_DATABASE_URL node dist/server.js"]

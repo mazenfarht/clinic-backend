@@ -4,6 +4,8 @@ import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import config from "../../../config";
 import prisma from "../../../config/database";
+import { runAsPlatform } from "../../../config/tenant-context";
+import { logger } from "../../../middleware/requestLogger.middleware";
 import {
   AppError,
   ForbiddenError,
@@ -51,16 +53,18 @@ export async function adminAuthMiddleware(
       throw new UnauthorizedError("Invalid token type");
     }
 
-    const admin = await prisma.platformAdmin.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        isActive: true,
-        tokenVersion: true,
-      },
-    });
+    const admin = await runAsPlatform("admin.authenticate", async () =>
+      prisma.platformAdmin.findUnique({
+        where: { id: payload.sub },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          isActive: true,
+          tokenVersion: true,
+        },
+      })
+    );
 
     if (!admin) {
       throw new UnauthorizedError("Invalid access token");
@@ -76,7 +80,14 @@ export async function adminAuthMiddleware(
 
     req.admin = { id: admin.id, email: admin.email, fullName: admin.fullName };
 
-    next();
+    logger.info("[Audit] platform database access", {
+      adminId: admin.id,
+      method: req.method,
+      path: req.baseUrl + req.path,
+    });
+
+    // Only a fully verified platform admin reaches this line.
+    runAsPlatform("admin.request", () => next());
   } catch (err) {
     if (err instanceof AppError) {
       next(err);

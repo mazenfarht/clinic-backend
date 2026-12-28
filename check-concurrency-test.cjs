@@ -1,6 +1,10 @@
 const { PrismaClient } = require("@prisma/client");
 
-const prisma = new PrismaClient();
+require("dotenv").config();
+// Cross-clinic debug script: the restricted clinic role would see no rows.
+const prisma = new PrismaClient({
+  datasourceUrl: process.env.PLATFORM_DATABASE_URL,
+});
 
 async function main() {
   const doctorId = "001ad859-5f7d-42ad-89c8-8c02c857b4f7";
